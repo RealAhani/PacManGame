@@ -12,9 +12,9 @@ class UPacGridMovementComponent;
 class UInstancedStaticMeshComponent;
 
 // -------------------- Delegate(Fptr,event) --------------------
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnPelletConsumed, int32);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPelletConsumed, int32,PelletScore);
 DECLARE_MULTICAST_DELEGATE(FOnAllPelletsConsumed);
-DECLARE_MULTICAST_DELEGATE(FOnPowerPelletConsumed);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPowerPelletConsumed);
 
 struct FPacPelletData
 {
@@ -48,9 +48,13 @@ public:
 
 
     // -------------------- properties --------------------
-    FOnPelletConsumed      OnPelletConsumed;
-    FOnAllPelletsConsumed  OnAllPelletsConsumed;
+    FOnAllPelletsConsumed OnAllPelletsConsumed;
+
+    UPROPERTY(BlueprintAssignable, Category = "Event")
     FOnPowerPelletConsumed OnPowerPelletConsumed;
+
+    UPROPERTY(BlueprintAssignable, Category = "Event")
+    FOnPelletConsumed OnPelletConsumed;
 
 private:
 

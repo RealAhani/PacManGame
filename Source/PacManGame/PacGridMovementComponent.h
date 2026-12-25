@@ -22,6 +22,7 @@ public:
 
     // -------------------- functions --------------------
     UPacGridMovementComponent();
+    void ReStartMovementComponent();
 
     void SetDesiredDirection(EPacDirection Direction);
 
@@ -57,6 +58,9 @@ private:
     // so the caller can carry it into the next tile.
     float MoveTowardTarget(float MaxDistance);
 
+    // rotate the updated component toward the movement direction
+    void RotateTowardMovement();
+
     // True while the current move is a tunnel step and Pac-Man / the ghost has
     // not yet left the map on its way to the other side.
     bool bCrossingTunnel = false;
@@ -91,4 +95,7 @@ private:
     bool bMovementBlocked = false;
 
     bool bMovementEnabled = true;
+
+    // the rotation of the pacman mesh
+    FRotator CurrentRotation = FRotator::ZeroRotator;
 };

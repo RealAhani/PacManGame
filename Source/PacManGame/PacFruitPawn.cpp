@@ -3,10 +3,13 @@
 #include "PacFruitDecisionComponent.h"
 #include "PacFruitDefinition.h"
 #include "PacGhostMovementComponent.h"
+#include "Logging/PacManLog.h"
+#include "LevelLoadingUtils.h"
 
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Sound/SoundBase.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMathLibrary.h"
@@ -43,6 +46,7 @@ APacFruitPawn::APacFruitPawn()
     SetActorHiddenInGame(true);
 }
 
+
 void APacFruitPawn::Tick(float const DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -58,6 +62,33 @@ void APacFruitPawn::Tick(float const DeltaSeconds)
         FaceCamera();
     }
 }
+
+void APacFruitPawn::Init(UPacFruitDefinition const* Data)
+{
+    ApplyData(Data);
+}
+
+void APacFruitPawn::ApplyData(UPacFruitDefinition const* Data)
+{
+    if (!Data)
+    {
+        UE_LOG(LogPacMan, Error, TEXT("APacFruitPawn has no DataAsset."));
+        return;
+    }
+    DataAsset = Data;
+
+    if (UStaticMesh* Body = LevelLoading::ResolveLoaded(Data->Mesh, TEXT("Mesh")))
+    {
+        FruitMesh->SetStaticMesh(Body);
+    }
+
+    // Sounds: resolved once here, so nothing loads in the middle of gameplay
+    SpawnSound = LevelLoading::ResolveLoaded(Data->SpawnSound, TEXT("SpawnSound"));
+    DespawnSound = LevelLoading::ResolveLoaded(Data->DespawnSound,
+                                               TEXT("DeSpawnSound"));
+    bFaceCamera  = Data->bFaceCamera;
+}
+
 
 void APacFruitPawn::FaceCamera()
 {
@@ -94,11 +125,15 @@ UPacFruitDecisionComponent* APacFruitPawn::GetFruitDecisionComponent() const
     return FruitDecisionComponent;
 }
 
-void APacFruitPawn::ShowFruit(UPacFruitDefinition const & Definition,
-                              UStaticMesh*                LoadedMesh)
+void APacFruitPawn::ShowFruit()
 {
-    FruitMesh->SetStaticMesh(LoadedMesh);
-    FruitMesh->SetRelativeScale3D(FVector(Definition.MeshScale));
+    if (!DataAsset.IsValid())
+    {
+        UE_LOG(LogPacMan, Error, TEXT("APacFruitPawn DataAsset is not Valid"));
+        return;
+    }
+    // FruitMesh->SetStaticMesh(LoadedMesh);
+    FruitMesh->SetRelativeScale3D(FVector(DataAsset->MeshScale));
 
     // A dynamic instance per slot, so the flash can change a parameter without
     // touching the shared material. SetStaticMesh keeps the old overrides, and
@@ -116,7 +151,7 @@ void APacFruitPawn::ShowFruit(UPacFruitDefinition const & Definition,
         }
     }
     SetFlashAmount(0.0f);
-    FruitMovementComponent->SetSpeedMultiplier(Definition.SpeedMultiplier);
+    FruitMovementComponent->SetSpeedMultiplier(DataAsset->SpeedMultiplier);
 
     BobTime = 0.0f;
     bShown  = true;

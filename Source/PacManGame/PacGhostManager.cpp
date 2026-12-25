@@ -146,6 +146,8 @@ void APacGhostManager::SpawnGhosts()
 
             continue;
         }
+        EPacGhostType const Personality = static_cast<EPacGhostType>(Index % 4);
+        Ghost->Init(Personality);
 
         UPacGhostMovementComponent* MovementComponent = Ghost->GetGhostMovementComponent();
 
@@ -188,8 +190,6 @@ void APacGhostManager::SpawnGhosts()
         }
         DecisionComponent->SetBlinkyMovementComponent(BlinkyMovementComponent);
 
-        EPacGhostPersonality const Personality = static_cast<EPacGhostPersonality>(
-            Index % 4);
 
         DecisionComponent->SetPersonality(Personality);
 

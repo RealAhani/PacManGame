@@ -5,8 +5,8 @@
 #include "GameFramework/Actor.h"
 
 #include "PacGridTypes.h"
-#include "PacGhostDecisionComponent.h"
 #include "PacGhostPawn.h"
+#include "PacGhostType.h"
 
 #include "Dev/PacDevConfig.h"
 
@@ -17,7 +17,7 @@ class APacMaze;
 class APacGhostPawn;
 class UPacGridMovementComponent;
 
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnGhostEaten, int32);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnGhostEaten, int32, Score);
 
 // One step of the Scatter/Chase schedule.
 USTRUCT()
@@ -45,6 +45,8 @@ public:
     virtual void Tick(float DeltaSeconds) override;
 
     void Initialize(APacMaze* InMaze, UPacGridMovementComponent* InPlayerMovement);
+
+    UPROPERTY(BlueprintAssignable, Category = "Event")
     FOnGhostEaten OnGhostEaten;
 
     // Resolves ghost contact with Pac-Man at Location (maze plane, world
@@ -62,6 +64,11 @@ public:
     // Puts every ghost back on its start tile.
     void ResetGhosts();
 
+    float GetFrightenSeconds()
+    {
+        return FrightenedSeconds;
+    }
+
 #if PAC_DEV
     void KillAllGhost()
     {
@@ -77,22 +84,6 @@ public:
 #endif
 
 private:
-
-    void SpawnGhosts();
-
-    UPROPERTY(EditDefaultsOnly, Category = "Ghosts")
-    TSubclassOf<APacGhostPawn> GhostClass;
-
-    UPROPERTY()
-    TObjectPtr<APacMaze> Maze;
-    UPROPERTY()
-    TObjectPtr<UPacGridMovementComponent> PlayerMovement;
-
-    UPROPERTY()
-    TArray<TObjectPtr<APacGhostPawn>> Ghosts;
-
-    // Same order as Ghosts.
-    TArray<FPacGridPosition> GhostStartPositions;
 
     // -------------------- mode schedule --------------------
     EPacGhostBehaviorMode GetBaseMode() const;
@@ -116,15 +107,37 @@ private:
     void TickReleases(float DeltaSeconds);
 
 
+    UPROPERTY(EditDefaultsOnly, Category = "Ghosts")
+    TSubclassOf<APacGhostPawn> GhostClass;
+
+    UPROPERTY()
+    TObjectPtr<APacMaze> Maze;
+    UPROPERTY()
+    TObjectPtr<UPacGridMovementComponent> PlayerMovement;
+
+    UPROPERTY()
+    TArray<TObjectPtr<APacGhostPawn>> Ghosts;
+
+    // Same order as Ghosts.
+    TArray<FPacGridPosition> GhostStartPositions;
+
+    void SpawnGhosts();
+
     // Scatter / Chase timeline. Paused while ghosts are frightened.
     UPROPERTY(EditDefaultsOnly, Category = "Ghosts|Schedule")
     TArray<FPacModePhase> ModeSchedule;
 
-    UPROPERTY(EditDefaultsOnly, Category = "Ghosts|Schedule", meta = (ClampMin = "0.1"))
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Ghosts|Schedule",
+              meta     = (ClampMin = "0.1", AllowPrivateAccess = "true"))
     float FrightenedSeconds = 6.0f;
 
     // Score for the first ghost eaten per power pellet; doubles each time.
-    UPROPERTY(EditDefaultsOnly, Category = "Ghosts|Schedule", meta = (ClampMin = "0"))
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Ghosts|Schedule",
+              meta     = (ClampMin = "0", AllowPrivateAccess = "true"))
     int32 GhostScoreBase = 200;
 
 

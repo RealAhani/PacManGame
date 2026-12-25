@@ -10,6 +10,7 @@
 struct FPacGrid;
 class UInstancedStaticMeshComponent;
 class UPacWallStyle;
+class UStaticMesh;
 
 // Builds the maze walls from the grid. Every wall tile looks at its 8
 // neighbours (FPacGrid::TryGetWallPlacement), becomes one wall piece turned by 0
@@ -60,8 +61,5 @@ private:
 
     // Instance transforms (relative to this component) for each mesh, waiting
     // for that mesh to load.
-    TMap<FSoftObjectPath, TArray<FTransform>> PendingInstances;
-
-    // Keeps the loaded meshes in memory (and tells us when they are ready).
-    TSharedPtr<FStreamableHandle> LoadHandle;
+    TMap<TSoftObjectPtr<UStaticMesh>, TArray<FTransform>> PendingInstances;
 };

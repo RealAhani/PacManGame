@@ -9,8 +9,10 @@
 #include "PacFruitManager.h"
 #include "PacPlayerPawn.h"
 #include "PacGridMovementComponent.h"
-
+#include "PacPlayerController.h"
 #include "Logging/PacManLog.h"
+
+#include "LevelLoader.h"
 
 #include "Kismet/GameplayStatics.h"
 // clang-format on
@@ -19,6 +21,17 @@ APacGameMode::APacGameMode()
 {
     PrimaryActorTick.bCanEverTick = true;
     PlayerStateClass              = APacPlayerState::StaticClass();
+}
+
+void APacGameMode::EndPlay(EEndPlayReason::Type const Reason)
+{
+    if (ULevelLoader* Loader = GetGameInstance()
+                                   ? GetGameInstance()->GetSubsystem<ULevelLoader>()
+                                   : nullptr)
+    {
+        Loader->OnLevelReady.RemoveDynamic(this, &APacGameMode::HandleLevelReady);
+    }
+    Super::EndPlay(Reason);
 }
 
 void APacGameMode::BeginPlay()
@@ -32,7 +45,29 @@ void APacGameMode::BeginPlay()
                TEXT("PAC: Level initialization failed, the game will not run. "
                     "See the errors above."));
     }
+
+    ULevelLoader* Loader = GetGameInstance()->GetSubsystem<ULevelLoader>();
+    if (Loader && Loader->IsTransitioning())
+    {
+        Loader->OnLevelReady.AddDynamic(this, &APacGameMode::HandleLevelReady);
+    }
+    else
+    {
+        BeginGameplay();  // PIE, or a map opened without the loader
+    }
 }
+
+void APacGameMode::Tick(float const DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+
+    if (PacManGameState == EPacGameState::Playing)
+    {
+        CheckGhostCollision();
+        CheckFruitContact();
+    }
+}
+
 
 // BeginPlay order between different actors (GameMode, PlayerController, Pawn,
 // Maze...) is not guaranteed. So only this function wires them together, in an
@@ -112,47 +147,51 @@ bool APacGameMode::InitializeLevel()
         return false;
     }
 
+    FruitManager = Cast<APacFruitManager>(
+        UGameplayStatics::GetActorOfClass(World, APacFruitManager::StaticClass()));
+
+    if (FruitManager == nullptr)
+    {
+        UE_LOG(LogPacMan,
+               Error,
+               TEXT("PAC: No APacFruitManager placed in the level: no bonus "
+                    "fruit."));
+        return false;
+    }
+
+
     // ---- 2. camera ----
     PlayerController->SetViewTarget(Maze);
 
-    // ---- 3. player ----
+    // ---- 3. player + GridMovement ----
     PlayerPawn->InitializeMaze(Maze);
 
     // ---- 4. pellets, score, level complete ----
-    PelletManager->Initialize(Maze);
-    PelletManager->BindToPlayerMovement(PlayerMovement);
+    PelletManager->Initialize(Maze);  // Spanw pelelts + init Maze ref
 
-    PelletManager->OnPelletConsumed.AddUObject(this, &APacGameMode::AddScoreToPlayer);
+    PelletManager->BindToPlayerMovement(
+        PlayerMovement);  // player and pellet collision detect i dont do it in
+                          // GameMode::Tick bc when player does not move i dont
+                          // want to check for this collision so its binded to
+                          // movement of player and handled inside PelletManager
+
+    PelletManager->OnPelletConsumed.AddDynamic(this, &APacGameMode::AddScoreToPlayer);
 
     PelletManager->OnPowerPelletConsumed
-        .AddUObject(this, &APacGameMode::HandlePowerPelletConsumed);
+        .AddDynamic(this, &APacGameMode::HandlePowerPelletConsumed);
 
     PelletManager->OnAllPelletsConsumed
         .AddUObject(this, &APacGameMode::HandleAllPelletsConsumed);
 
     // ---- 5. ghosts ----
     GhostManager->Initialize(Maze, PlayerMovement);
-    GhostManager->OnGhostEaten.AddUObject(this, &APacGameMode::AddScoreToPlayer);
+    GhostManager->OnGhostEaten.AddDynamic(this, &APacGameMode::AddScoreToPlayer);
 
-    // ---- 5b. fruit (optional) ----
-    FruitManager = Cast<APacFruitManager>(
-        UGameplayStatics::GetActorOfClass(World, APacFruitManager::StaticClass()));
+    // ---- 6. Fruits ----
+    FruitManager->Initialize(Maze, PelletManager, PlayerMovement);
+    FruitManager->OnFruitEaten.AddDynamic(this, &APacGameMode::AddScoreToPlayer);
 
-    if (FruitManager != nullptr)
-    {
-        FruitManager->Initialize(Maze, PelletManager, PlayerMovement);
-        FruitManager->OnFruitEaten.AddUObject(this, &APacGameMode::AddScoreToPlayer);
-    }
-    else
-    {
-        UE_LOG(LogPacMan,
-               Warning,
-               TEXT("PAC: No APacFruitManager placed in the level: no bonus "
-                    "fruit."));
-    }
-
-
-    // ---- 6. rules ----
+    // ---- 7. Player State (Player Lives) ----
     if (APacPlayerState* PacPlayerState = PlayerController
                                               ->GetPlayerState<APacPlayerState>())
     {
@@ -172,16 +211,61 @@ bool APacGameMode::InitializeLevel()
            TEXT("PAC: Level initialized with maze '%s'."),
            *Maze->GetName());
 
-    BeginReady();
+    // ---- 8. Player Need a reference to the Managers ----
+    // init manager on the pawn for allowing it to access managers delegates to bind with them
+    PlayerPawn->InitializeManager(PelletManager, FruitManager, GhostManager);
     return true;
+}
+
+
+void APacGameMode::HandleLevelReady()
+{
+    if (ULevelLoader* Loader = GetGameInstance()->GetSubsystem<ULevelLoader>())
+    {
+        Loader->OnLevelReady.RemoveDynamic(this, &APacGameMode::HandleLevelReady);
+    }
+    BeginGameplay();
+}
+
+void APacGameMode::BeginGameplay()
+{
+    if (bGameStarted)
+        return;
+    bGameStarted = true;
+
+    // light only: play the intro, enable movement, start ghost AI
+    OnGameStarted.Broadcast();
+    // start the actual game
+    GameStart();
 }
 
 // READY: everything frozen for a moment, then play starts. Used at level start
 // and after every death.
-void APacGameMode::BeginReady()
+void APacGameMode::GameStart()
 {
+    // disable movement
     SetGameState(EPacGameState::Ready);
     SetActorsMovementEnabled(false);
+
+    if (PlayerPawn)
+    {
+        PlayerPawn->Restart();
+    }
+
+    APacPlayerController* pc = Cast<APacPlayerController>(
+        UGameplayStatics::GetPlayerController(this, 0));
+
+    if (pc != nullptr)
+    {
+        pc->ResetController();
+    }
+    else
+    {
+        UE_LOG(LogPacMan,
+               Error,
+               TEXT("PAC: GameMode GameStart : PlayerController not "
+                    "available LasSubmitDirection not reseted to None"));
+    }
 
     GetWorldTimerManager().SetTimer(ReadyTimerHandle,
                                     this,
@@ -189,6 +273,7 @@ void APacGameMode::BeginReady()
                                     FMath::Max(ReadySeconds, KINDA_SMALL_NUMBER),
                                     false);
 }
+
 
 void APacGameMode::StartPlaying()
 {
@@ -258,17 +343,6 @@ APacFruitManager* APacGameMode::GetFruitManager() const
 }
 
 
-void APacGameMode::Tick(float const DeltaSeconds)
-{
-    Super::Tick(DeltaSeconds);
-
-    if (PacManGameState == EPacGameState::Playing)
-    {
-        CheckGhostCollision();
-        CheckFruitContact();
-    }
-}
-
 // Collision is a distance test on the maze plane, not a physics overlap. Both
 // sides move continuously between tile centres, so this also catches the
 // "swap" case (Pac-Man and a ghost passing through each other on one edge)
@@ -323,6 +397,7 @@ void APacGameMode::HandlePlayerCaught()
     {
         PacPlayerState->LoseLife();
     }
+    PlayerPawn->OnDeadPacPlayer.Broadcast();
 
     GetWorldTimerManager().SetTimer(DeathTimerHandle,
                                     this,
@@ -347,7 +422,8 @@ void APacGameMode::FinishDeath()
     PlayerPawn->InitializeMaze(Maze);
     GhostManager->ResetGhosts();
 
-    BeginReady();
+    GameStart();
+    PlayerPawn->OnResetPacPlayer.Broadcast();
 }
 
 void APacGameMode::SetActorsMovementEnabled(bool const bEnabled)
@@ -402,7 +478,7 @@ void APacGameMode::GameOver()
                                     &APacGameMode::RestartLevel,
                                     FMath::Max(DeathPauseSeconds, KINDA_SMALL_NUMBER),
                                     false);
-    BeginReady();
+    GameStart();
 }
 
 void APacGameMode::GoToNextLevel()

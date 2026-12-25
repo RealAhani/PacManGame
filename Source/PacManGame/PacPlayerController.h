@@ -52,6 +52,8 @@ class PACMANGAME_API APacPlayerController : public APlayerController
 public:
 
     virtual void BeginPlay() override;
+    // reset lastsubmited direction after death or restart
+    void ResetController();
 
     void OnTouchPressed(ETouchIndex::Type Finger, FVector Location);
     void OnTouchMoved(ETouchIndex::Type Finger, FVector Location);

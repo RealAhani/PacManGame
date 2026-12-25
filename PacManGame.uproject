@@ -32,10 +32,6 @@
 			"Enabled": true
 		},
 		{
-			"Name": "GameplayStateTree",
-			"Enabled": true
-		},
-		{
 			"Name": "N10XSourceCodeAccess",
 			"Enabled": false
 		},

@@ -87,6 +87,11 @@ void APacPlayerController::BeginPlay()
     InputSubsystem->AddMappingContext(PlayerMappingContext, 0);
 }
 
+void APacPlayerController::ResetController()
+{
+    LastSubmittedDirection = EPacDirection::None;
+}
+
 void APacPlayerController::SetupInputComponent()
 {
     Super::SetupInputComponent();

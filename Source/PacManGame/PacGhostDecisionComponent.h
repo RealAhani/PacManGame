@@ -2,6 +2,7 @@
 
 // clang-format off
 #include "PacGridTypes.h"
+#include "PacGhostType.h"
 #include "Components/ActorComponent.h"
 #include "CoreMinimal.h"
 #include "PacGhostDecisionComponent.generated.h"
@@ -11,24 +12,6 @@ class APacMaze;
 class UPacGhostMovementComponent;
 class UPacGridMovementComponent;
 
-UENUM(BlueprintType)
-enum class EPacGhostBehaviorMode : uint8
-{
-    None,
-    Scatter,
-    Chase,
-    Frightened,
-    Eaten
-};
-
-UENUM(BlueprintType)
-enum class EPacGhostPersonality : uint8
-{
-    Blinky,
-    Pinky,
-    Inky,
-    Clyde
-};
 
 // Where the ghost is relative to the ghost house. Independent of the behaviour
 // mode: a ghost waiting in the house is still "Scatter" underneath.
@@ -63,7 +46,7 @@ public:
                     UPacGhostMovementComponent* InMovementComponent);
     void SetScatterTarget(FPacGridPosition TargetPosition);
     void SetPlayerMovementComponent(UPacGridMovementComponent* InPlayerMovementComponent);
-    void SetPersonality(EPacGhostPersonality NewPersonality);
+    void SetPersonality(EPacGhostType NewPersonality);
     // Where an Eaten ghost returns to (its start tile).
     void SetHomePosition(FPacGridPosition InHomePosition);
     void SetBlinkyMovementComponent(UPacGhostMovementComponent* InBlinkyMovementComponent);
@@ -74,11 +57,7 @@ public:
 
     // Only a ghost that is hunting (Scatter / Chase) can hurt Pac-Man.
     // Frightened and Eaten ghosts are harmless.
-    bool IsDangerous() const
-    {
-        return BehaviorMode == EPacGhostBehaviorMode::Scatter ||
-               BehaviorMode == EPacGhostBehaviorMode::Chase;
-    }
+    bool IsDangerous() const;
 
     // Call after the movement component was put back on its start tile.
     void Respawn();
@@ -127,7 +106,7 @@ public:
     FOnScatterRoundStarted OnScatterRoundStarted;
 
 
-    UPROPERTY(BlueprintAssignable, Category = "Ghost AI")
+    UPROPERTY(VisibleAnywhere, BlueprintAssignable, Category = "Ghost AI")
     FPacGhostModeChanged OnModeChanged;
 
     // Scatter / Chase are "base" modes: they are remembered, and applied
@@ -165,7 +144,7 @@ private:
         [[maybe_unused]] FPacGridPosition const & Position);
 
     UPROPERTY(VisibleInstanceOnly, Category = "Ghost AI")
-    EPacGhostPersonality Personality = EPacGhostPersonality::Blinky;
+    EPacGhostType Personality = EPacGhostType::Blinky;
 
     UPROPERTY()
     TObjectPtr<APacMaze> Maze;

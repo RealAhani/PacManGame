@@ -27,65 +27,6 @@ APacFruitManager::APacFruitManager()
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
 }
 
-void APacFruitManager::Initialize(APacMaze*                  InMaze,
-                                  APacPelletManager*         InPelletManager,
-                                  UPacGridMovementComponent* InPlayerMovement)
-{
-    check(InMaze);
-    check(InPelletManager);
-    check(InPlayerMovement);
-
-    Maze           = InMaze;
-    PelletManager  = InPelletManager;
-    PlayerMovement = InPlayerMovement;
-    PelletsEaten   = 0;
-
-    if (Fruits.IsEmpty())
-    {
-        UE_LOG(LogPacMan,
-               Warning,
-               TEXT("PAC: FruitManager has an empty Fruits list: no fruit will "
-                    "appear."));
-    }
-
-    PreloadMeshes();
-
-    PelletManager->OnPelletConsumed
-        .AddUObject(this, &APacFruitManager::HandlePelletConsumed);
-}
-
-// Starts loading every fruit mesh and sound now (level start), so the first
-// spawn does not have to wait for the disk.
-void APacFruitManager::PreloadMeshes()
-{
-    TArray<FSoftObjectPath> Paths;
-
-    for (UPacFruitDefinition const* Definition : Fruits)
-    {
-        if (Definition != nullptr && !Definition->Mesh.IsNull())
-        {
-            Paths.AddUnique(Definition->Mesh.ToSoftObjectPath());
-        }
-
-        if (Definition != nullptr && !Definition->SpawnSound.IsNull())
-        {
-            Paths.AddUnique(Definition->SpawnSound.ToSoftObjectPath());
-        }
-
-        if (Definition != nullptr && !Definition->DespawnSound.IsNull())
-        {
-            Paths.AddUnique(Definition->DespawnSound.ToSoftObjectPath());
-        }
-    }
-
-    if (Paths.IsEmpty())
-    {
-        return;
-    }
-
-    MeshLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths);
-}
-
 void APacFruitManager::Tick(float const DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -115,6 +56,124 @@ void APacFruitManager::Tick(float const DeltaSeconds)
     FruitPawn->SetFlashAmount(Flash.Advance(Remaining, DeltaSeconds, FlashPhase));
 }
 
+
+void APacFruitManager::Initialize(APacMaze*                  InMaze,
+                                  APacPelletManager*         InPelletManager,
+                                  UPacGridMovementComponent* InPlayerMovement)
+{
+    check(InMaze);
+    check(InPelletManager);
+    check(InPlayerMovement);
+
+    Maze           = InMaze;
+    PelletManager  = InPelletManager;
+    PlayerMovement = InPlayerMovement;
+    PelletsEaten   = 0;
+
+    if (Fruits.IsEmpty())
+    {
+        UE_LOG(LogPacMan,
+               Warning,
+               TEXT("PAC: FruitManager has an empty Fruits list: no fruit will "
+                    "appear."));
+    }
+
+    PelletManager->OnPelletConsumed
+        .AddDynamic(this, &APacFruitManager::HandlePelletConsumed);
+}
+
+void APacFruitManager::SpawnFruit()
+{
+    if (Maze == nullptr || PlayerMovement == nullptr)
+    {
+        return;
+    }
+
+    UPacFruitDefinition* const Definition = PickDefinition();
+
+    if (Definition == nullptr)
+    {
+        UE_LOG(LogPacMan,
+               Warning,
+               TEXT("PAC: No fruit to spawn (empty or all weights 0)."));
+        return;
+    }
+
+    FPacGridPosition SpawnTile;
+
+    if (!PickSpawnTile(SpawnTile))
+    {
+        UE_LOG(LogPacMan, Warning, TEXT("PAC: No free tile for the fruit."));
+        return;
+    }
+
+    if (!EnsureFruitPawn(Definition))
+    {
+        return;
+    }
+    // fruit init should be called after the fruitPawn Spanw succeeded
+    FruitPawn->Init(Definition);
+
+    UPacGhostMovementComponent* const Movement = FruitPawn->GetFruitMovementComponent();
+
+    // Puts the pawn on the tile and clears its old direction.
+    Movement->InitializeMaze(Maze, SpawnTile);
+    Movement->SetMovementEnabled(bRunning);
+
+    FruitPawn->ShowFruit();
+    FruitPawn->GetFruitDecisionComponent()->Respawn();
+
+    ActiveDefinition = Definition;
+    LastDefinition   = Definition;
+    LifeTimeLeft     = FruitLifetimeSeconds;
+    FlashPhase       = 0.0f;
+
+    PlayFruitSound(Definition->SpawnSound);
+
+    UE_LOG(LogPacMan,
+           Log,
+           TEXT("PAC: Fruit '%s' appeared at (%d,%d) after %d pellets."),
+           *Definition->GetName(),
+           SpawnTile.X,
+           SpawnTile.Y,
+           PelletsEaten);
+}
+
+bool APacFruitManager::EnsureFruitPawn(UPacFruitDefinition const* Definition)
+{
+    if (FruitPawn != nullptr)
+    {
+        return true;
+    }
+
+    if (FruitPawnClass == nullptr)
+    {
+        UE_LOG(LogPacMan, Error, TEXT("PAC: FruitManager has no FruitPawnClass."));
+        return false;
+    }
+
+    FActorSpawnParameters SpawnParameters;
+    SpawnParameters.Owner = this;
+    SpawnParameters
+        .SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+    FruitPawn = GetWorld()->SpawnActor<APacFruitPawn>(FruitPawnClass,
+                                                      Maze->GetActorLocation(),
+                                                      FRotator::ZeroRotator,
+                                                      SpawnParameters);
+
+    if (FruitPawn == nullptr)
+    {
+        UE_LOG(LogPacMan, Error, TEXT("PAC: Failed to spawn the fruit pawn."));
+        return false;
+    }
+
+    FruitPawn->GetFruitDecisionComponent()
+        ->Initialize(Maze, FruitPawn->GetFruitMovementComponent(), PlayerMovement);
+
+    return true;
+}
+
 void APacFruitManager::SetMovementEnabled(bool const bEnabled)
 {
     bRunning = bEnabled;
@@ -137,21 +196,37 @@ bool APacFruitManager::IsFruitActive() const
 
 void APacFruitManager::PlayVanishEffect() const
 {
-    if (!VanishEffect || !FruitPawn)
+    if (VanishEffect.IsNull() || !FruitPawn)
     {
         return;
     }
 
     // AutoRelease: the finished effect goes back into a pool and the next poof
     // re-uses it, so there is no allocation while playing (good for mobile).
-    UNiagaraFunctionLibrary::SpawnSystemAtLocation(this,
-                                                   VanishEffect,
-                                                   FruitPawn->GetFruitMeshLocation(),
-                                                   FRotator::ZeroRotator,
-                                                   FVector::OneVector,
-                                                   true,
-                                                   true,
-                                                   ENCPoolMethod::AutoRelease);
+    UNiagaraSystem* const effect = VanishEffect.Get();
+    if (effect == nullptr)
+    {
+        UE_LOG(LogPacMan,
+               Warning,
+               TEXT("PAC: Fruit vanish effect '%s' was not loaded, skipped."),
+               *VanishEffect.ToString());
+        return;
+    }
+
+    UNiagaraComponent* Comp = UNiagaraFunctionLibrary::
+        SpawnSystemAtLocation(this,
+                              effect,
+                              FruitPawn->GetFruitMeshLocation(),
+                              FRotator::ZeroRotator,
+                              FVector::OneVector,
+                              true,
+                              true,
+                              ENCPoolMethod::AutoRelease);
+    if (Comp)
+    {
+        Comp->SetVariableLinearColor(FName("Particle_Color"),
+                                     ActiveDefinition->EffectColor);
+    }
 }
 
 // 2D on purpose: the maze is a flat top-down board, so the sound should not
@@ -222,110 +297,6 @@ void APacFruitManager::HandlePelletConsumed([[maybe_unused]] int32 const PelletS
     }
 }
 
-bool APacFruitManager::EnsureFruitPawn()
-{
-    if (FruitPawn != nullptr)
-    {
-        return true;
-    }
-
-    if (FruitPawnClass == nullptr)
-    {
-        UE_LOG(LogPacMan, Error, TEXT("PAC: FruitManager has no FruitPawnClass."));
-        return false;
-    }
-
-    FActorSpawnParameters SpawnParameters;
-    SpawnParameters.Owner = this;
-    SpawnParameters
-        .SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-
-    FruitPawn = GetWorld()->SpawnActor<APacFruitPawn>(FruitPawnClass,
-                                                      Maze->GetActorLocation(),
-                                                      FRotator::ZeroRotator,
-                                                      SpawnParameters);
-
-    if (FruitPawn == nullptr)
-    {
-        UE_LOG(LogPacMan, Error, TEXT("PAC: Failed to spawn the fruit pawn."));
-        return false;
-    }
-
-    FruitPawn->GetFruitDecisionComponent()
-        ->Initialize(Maze, FruitPawn->GetFruitMovementComponent(), PlayerMovement);
-
-    return true;
-}
-
-void APacFruitManager::SpawnFruit()
-{
-    if (Maze == nullptr || PlayerMovement == nullptr)
-    {
-        return;
-    }
-
-    UPacFruitDefinition* const Definition = PickDefinition();
-
-    if (Definition == nullptr)
-    {
-        UE_LOG(LogPacMan,
-               Warning,
-               TEXT("PAC: No fruit to spawn (empty or all weights 0)."));
-        return;
-    }
-
-    FPacGridPosition SpawnTile;
-
-    if (!PickSpawnTile(SpawnTile))
-    {
-        UE_LOG(LogPacMan, Warning, TEXT("PAC: No free tile for the fruit."));
-        return;
-    }
-
-    if (!EnsureFruitPawn())
-    {
-        return;
-    }
-
-    // The mesh was requested at level start. If it is somehow not there yet,
-    // load it now instead of showing an empty fruit.
-    UStaticMesh* Mesh = Definition->Mesh.Get();
-
-    if (Mesh == nullptr && !Definition->Mesh.IsNull())
-    {
-        UE_LOG(LogPacMan,
-               Warning,
-               TEXT("PAC: Fruit mesh of '%s' was not preloaded, loading it "
-                    "now."),
-               *Definition->GetName());
-
-        Mesh = Definition->Mesh.LoadSynchronous();
-    }
-
-    UPacGhostMovementComponent* const Movement = FruitPawn->GetFruitMovementComponent();
-
-    // Puts the pawn on the tile and clears its old direction.
-    Movement->InitializeMaze(Maze, SpawnTile);
-    Movement->SetMovementEnabled(bRunning);
-
-    FruitPawn->ShowFruit(*Definition, Mesh);
-    FruitPawn->GetFruitDecisionComponent()->Respawn();
-
-    ActiveDefinition = Definition;
-    LastDefinition   = Definition;
-    LifeTimeLeft     = FruitLifetimeSeconds;
-    FlashPhase       = 0.0f;
-
-    PlayFruitSound(Definition->SpawnSound);
-
-    UE_LOG(LogPacMan,
-           Log,
-           TEXT("PAC: Fruit '%s' appeared at (%d,%d) after %d pellets."),
-           *Definition->GetName(),
-           SpawnTile.X,
-           SpawnTile.Y,
-           PelletsEaten);
-}
 
 // Weighted random, but never the same fruit twice in a row (if there is a
 // choice).

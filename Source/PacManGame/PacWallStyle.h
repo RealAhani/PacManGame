@@ -50,11 +50,16 @@ struct PACMANGAME_API FPacWallPieceSetting
 // The rest (End, Corner, Alone, TeeOpen, CrossOpen, ...) are for thin pipe-like
 // walls and can be left empty: they fall back to a similar piece or DefaultPiece.
 UCLASS(BlueprintType)
-class PACMANGAME_API UPacWallStyle : public UDataAsset
+class PACMANGAME_API UPacWallStyle : public UPrimaryDataAsset
 {
     GENERATED_BODY()
 
 public:
+
+    virtual FPrimaryAssetId GetPrimaryAssetId() const override
+    {
+        return FPrimaryAssetId(FPrimaryAssetType(TEXT("PacWall")), GetFName());
+    }
 
     // The piece to use for a tile. A piece with no mesh falls back to the
     // plainer piece with the same side neighbours (CornerFilled -> Corner,

@@ -4,8 +4,8 @@
 
 // clang-format off
 #include "CoreMinimal.h"
-#include "PacGhostDecisionComponent.h"
 #include "StateTreeTaskBase.h"
+#include "PacGhostType.h"
 #include "PacGhostSetBehaviorModeTask.generated.h"
 // clang-format on
 

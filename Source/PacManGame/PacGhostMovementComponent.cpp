@@ -14,12 +14,25 @@ UPacGhostMovementComponent::UPacGhostMovementComponent()
     bAutoActivate                              = true;
 }
 
+void UPacGhostMovementComponent::BeginPlay()
+{
+    Super::BeginPlay();
+    UE_LOG(LogPacMan,
+           Warning,
+           TEXT("Registered=%d Enabled=%d CanEverTick=%d"),
+           PrimaryComponentTick.IsTickFunctionRegistered(),
+           IsComponentTickEnabled(),
+           PrimaryComponentTick.bCanEverTick);
+}
+
+
 void UPacGhostMovementComponent::TickComponent(
     float                        DeltaTime,
     ELevelTick                   TickType,
     FActorComponentTickFunction* ThisTickFunction)
 {
     Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+    UE_LOG(LogPacMan, Verbose, TEXT("PAC: Ghost Ticked "));
 
     if (!bMovementEnabled || Maze == nullptr || UpdatedComponent == nullptr)
     {
@@ -31,17 +44,10 @@ void UPacGhostMovementComponent::TickComponent(
     float RemainingDistance = MovementSpeed * SpeedMultiplier * DeltaTime;
 
     // Safety cap so a huge DeltaTime (hitch, breakpoint) cannot loop for long.
-    constexpr int32 MaxTilesPerFrame = 4;
-
-    for (int32 Step = 0;
-         Step < MaxTilesPerFrame && RemainingDistance > KINDA_SMALL_NUMBER;
-         ++Step)
+    if (RemainingDistance > KINDA_SMALL_NUMBER &&
+        !(CurrentGridPosition == TargetGridPosition &&
+          !TryStartMovement()))  // No usable direction: stand still, drop the budget.
     {
-        if (CurrentGridPosition == TargetGridPosition && !TryStartMovement())
-        {
-            break;  // No usable direction: stand still, drop the budget.
-        }
-
         RemainingDistance = MoveTowardTarget(RemainingDistance);
     }
 }
@@ -123,7 +129,8 @@ bool UPacGhostMovementComponent::TryStartMovement()
 
     // The move starts here, so this is the only place the travel direction
     // changes. Decisions made mid-move cannot corrupt it.
-    TravelDirection    = NextDirection;
+    TravelDirection = NextDirection;
+    OnDirectionChanged.Broadcast(TravelDirection);
     TargetGridPosition = NextPosition;
     bCrossingTunnel = FPacGrid::IsWrapStep(CurrentGridPosition, TargetGridPosition);
 
@@ -181,13 +188,7 @@ float UPacGhostMovementComponent::MoveTowardTarget(float const MaxDistance)
 
     FVector const MovementDelta = ToGoal.GetSafeNormal() * MaxDistance;
 
-    FHitResult Hit;
-
-    SafeMoveUpdatedComponent(MovementDelta,
-                             UpdatedComponent->GetComponentQuat(),
-                             false,
-                             Hit,
-                             ETeleportType::None);
+    MoveUpdatedComponent(MovementDelta, UpdatedComponent->GetComponentQuat(), false);
     return 0.0f;
 }
 

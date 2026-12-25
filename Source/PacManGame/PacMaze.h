@@ -5,6 +5,7 @@
 // clang-format off
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Engine/StreamableManager.h"
 #include "PacGridTypes.h"
 #include "Grid/PacGrid.h"
 #include "PacMaze.generated.h"
@@ -32,8 +33,17 @@ public:
     // Sets default values for this actor's properties
     APacMaze();
     // -------------------- functions --------------------
+
+    void InitializeRuntime();
+    // True once the layout parsed and the start positions validated.
+    bool IsRuntimeInitialized() const
+    {
+        return bRuntimeInitialized;
+    }
+
     EPacTileType GetTile(FPacGridPosition const & Position) const;
     void SetTile(FPacGridPosition const & Position, EPacTileType TileType);
+
     bool IsValidGridPosition(FPacGridPosition const & Position) const;
 
     // Walkable = not a wall and not the ghost house; pass true to allow the house.
@@ -57,17 +67,18 @@ public:
                                 FPacGridPosition &       OutNeighbor) const;
     bool TryGetTile(FPacGridPosition const & Position, EPacTileType & OutTile) const;
 
-    void                             DrawDebugMaze() const;  // DEBUG_DRAW
+    void DrawDebugMaze() const;  // DEBUG_DRAW
+
     FPacGridPosition                 GetPlayerStart() const;
     TArray<FPacGridPosition> const & GetGhostStarts() const;
     FPacGridPosition                 GetGhostHouseExit() const;
-    void                             InitializeRuntime();
     UCameraComponent*                GetCameraComponent() const;
 
     FPacGrid const & GetGrid() const
     {
         return Grid;
     }
+
 
 #if WITH_EDITOR
     // Editor buttons (maze Details panel): show the walls without pressing
@@ -78,14 +89,6 @@ public:
     UFUNCTION(CallInEditor, Category = "Maze|Preview")
     void ClearMazePreview();
 #endif
-
-
-    // True once the layout parsed and the start positions validated.
-    bool IsRuntimeInitialized() const
-    {
-        return bRuntimeInitialized;
-    }
-
 
 protected:
 
@@ -98,23 +101,22 @@ private:
 
     // -------------------- functions --------------------
     bool ValidateStartPositions() const;
+    void GameStart() const;
 
     // -------------------- properties --------------------
     bool bRuntimeInitialized = false;
-    // Plain C++ data, not a UPROPERTY: it holds no UObject pointers, so the
-    // garbage collector has nothing to track.
+
     FPacGrid Grid;
 
     UPROPERTY(EditDefaultsOnly, Category = "Maze")
     TObjectPtr<UPacMazeDataAsset> MazeData;
 
-    UPROPERTY(VisibleInstanceOnly, Category = "Maze|Grid")
+    UPROPERTY(VisibleAnywhere, Category = "Maze|Grid")
     FIntPoint GridSize = FIntPoint::ZeroValue;
 
     //   TileSize is the width/height of one logical cell in Unreal units.
     UPROPERTY(EditDefaultsOnly, Category = "Maze|Grid", meta = (ClampMin = "1.0"))
     float TileSize = 100.0f;
-
 
     UPROPERTY(EditAnywhere, Category = "Components")
     TObjectPtr<USceneComponent> BaseComponent;
@@ -124,14 +126,19 @@ private:
     UPROPERTY(VisibleAnywhere, Category = "Components")
     TObjectPtr<UPacWallBuilderComponent> WallBuilder;
 
-    // The blue wireframe boxes. Turn off once the wall meshes are set up.
-    UPROPERTY(EditDefaultsOnly, Category = "Maze|Debug")
-    bool bDrawDebugWalls = true;
-
-
     // -------------------- camera --------------------
     UPROPERTY(EditAnywhere, Category = "Components")
     TObjectPtr<USpringArmComponent> SpringArmComponent;
+
+    // it used for interpolation of the spring arm in tick
+    FVector2D GridRangeY = FVector2D::ZeroVector;
+    FVector2D GridRangeX = FVector2D::ZeroVector;
+
+    UPROPERTY(EditAnywhere, Category = "Components")
+    FVector2D CameraRangeVertical = FVector2D(-950, 1000);
+
+    UPROPERTY(EditAnywhere, Category = "Components")
+    FVector2D CameraRangeHorizental = FVector2D(-300, 450);
 
     UPROPERTY(EditAnywhere, Category = "Components")
     float SpringArmTrackSpeed = 1000.f;
@@ -144,8 +151,13 @@ private:
     UPROPERTY(EditAnywhere, Category = "Components")
     FVector CenterOfMazeMap;
 
+    // -------------------- Debug --------------------
+    // The blue wireframe boxes. Turn off once the wall meshes are set up.
+    UPROPERTY(EditDefaultsOnly, Category = "Maze|Debug")
+    bool bDrawDebugWalls = true;
+
 public:
 
-    // -------------------- properties --------------------
+    // -------------------- Debug --------------------
     FVector const WallExtent = FVector(50.0, 50.0, 10.0);
 };

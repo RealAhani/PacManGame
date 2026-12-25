@@ -28,17 +28,17 @@ public:
 
     // Soft reference: the mesh is only loaded when the manager preloads it, not
     // when this asset (or the level) loads.
-    UPROPERTY(EditDefaultsOnly, Category = "Fruit")
+    UPROPERTY(EditDefaultsOnly, Category = "Fruit", meta = (AssetBundle = "Game"))
     TSoftObjectPtr<UStaticMesh> Mesh;
 
     // Played when this fruit appears in the maze. Soft reference like the mesh:
     // preloaded by the manager at level start. Any sound asset works (Sound
     // Wave, Sound Cue, MetaSound). Empty = silent.
-    UPROPERTY(EditDefaultsOnly, Category = "Fruit|Sound")
+    UPROPERTY(EditDefaultsOnly, Category = "Fruit|Sound", meta = (AssetBundle = "Game"))
     TSoftObjectPtr<USoundBase> SpawnSound;
 
     // Played when this fruit leaves the maze because nobody ate it.
-    UPROPERTY(EditDefaultsOnly, Category = "Fruit|Sound")
+    UPROPERTY(EditDefaultsOnly, Category = "Fruit|Sound", meta = (AssetBundle = "Game"))
     TSoftObjectPtr<USoundBase> DespawnSound;
 
 
@@ -59,4 +59,10 @@ public:
     // Chance relative to the other fruit. 0 = never.
     UPROPERTY(EditDefaultsOnly, Category = "Fruit", meta = (ClampMin = "0.0"))
     float SpawnWeight = 1.0f;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Fruit")
+    FLinearColor EffectColor = FLinearColor::White;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Fruit")
+    bool bFaceCamera = false;
 };

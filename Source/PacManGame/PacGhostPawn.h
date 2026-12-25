@@ -11,10 +11,17 @@
 #include "PacGhostPawn.generated.h"
 // clang-format on
 
+class UPacGhostData;
 class USphereComponent;
 class UPacGhostMovementComponent;
 class UPacGhostDecisionComponent;
 class APacGhostAIController;
+class USkeletalMeshComponent;
+class USoundBase;
+
+enum class EPacGhostType : uint8;
+enum class EPacGhostBehaviorMode : uint8;
+
 
 UCLASS()
 class PACMANGAME_API APacGhostPawn : public APawn
@@ -24,8 +31,15 @@ class PACMANGAME_API APacGhostPawn : public APawn
 public:
 
     APacGhostPawn();
+    virtual void BeginPlay() override;
+    void         EndPlay(EEndPlayReason::Type const Reason) override;
+
+    void                        Init(EPacGhostType _GhostType);
     UPacGhostMovementComponent* GetGhostMovementComponent() const;
     UPacGhostDecisionComponent* GetGhostDecisionComponent() const;
+
+public:
+
 #if PAC_DEV
     void KillGhost()
     {
@@ -33,15 +47,54 @@ public:
     }
 #endif
 
+private:
+
+    void ApplyData();
+    void HideMouth() const;
+    void UnHideMouth() const;
+
+    UFUNCTION()
+    void ModeChanged(EPacGhostBehaviorMode const NewMode);
 
 private:
 
-    UPROPERTY(VisibleAnywhere, Category = "Components")
+    EPacGhostType GhostType;
+    FLinearColor  BodyColor;
+
+    // Data-Asset
+    UPROPERTY(EditAnywhere, Category = "Components")
+    TObjectPtr<UPacGhostData> GhostDataAsset;
+
+
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Components",
+              meta     = (AllowPrivateAccess = "true"))
     TObjectPtr<USphereComponent> CollisionComponent;
 
-    UPROPERTY(VisibleAnywhere, Category = "Components")
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Components",
+              meta     = (AllowPrivateAccess = "true"))
     TObjectPtr<UPacGhostMovementComponent> GhostMovementComponent;
 
-    UPROPERTY(VisibleAnywhere, Category = "Components")
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Components",
+              meta     = (AllowPrivateAccess = "true"))
     TObjectPtr<UPacGhostDecisionComponent> GhostDecisionComponent;
+
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Components",
+              meta     = (AllowPrivateAccess = "true"))
+    TObjectPtr<USkeletalMeshComponent> SkeletalComponent;
+
+    UPROPERTY(VisibleAnywhere,
+              Category = "Components",
+              meta     = (AllowPrivateAccess = "true"))
+    TObjectPtr<UMaterialInstanceDynamic> DynMaterial;
+
+    UPROPERTY(Transient)
+    TObjectPtr<USoundBase> DeathSoundLoaded;
 };

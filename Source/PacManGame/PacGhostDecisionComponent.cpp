@@ -144,6 +144,13 @@ void UPacGhostDecisionComponent::SetBlinkyMovementComponent(
     BlinkyMovementComponent = InBlinkyMovementComponent;
 }
 
+bool UPacGhostDecisionComponent::IsDangerous() const
+{
+    return BehaviorMode == EPacGhostBehaviorMode::Scatter ||
+           BehaviorMode == EPacGhostBehaviorMode::Chase;
+}
+
+
 void UPacGhostDecisionComponent::HandlePlayerGridPositionChanged(
     [[maybe_unused]] FPacGridPosition const & Position /*unused parameter*/)
 {
@@ -290,7 +297,7 @@ void UPacGhostDecisionComponent::SetHomePosition(FPacGridPosition const InHomePo
     bHasHomePosition = true;
 }
 
-void UPacGhostDecisionComponent::SetPersonality(EPacGhostPersonality NewPersonality)
+void UPacGhostDecisionComponent::SetPersonality(EPacGhostType NewPersonality)
 {
     Personality = NewPersonality;
 
@@ -435,7 +442,7 @@ void UPacGhostDecisionComponent::ChooseDirection()
         }
 
         FPacGridPosition TargetPosition = PlayerMovementComponent->GetCurrentGridPosition();
-        if (Personality == EPacGhostPersonality::Pinky)
+        if (Personality == EPacGhostType::Pinky)
         {
             EPacDirection const PlayerDirection = PlayerMovementComponent
                                                       ->GetCurrentDirection();
@@ -458,7 +465,7 @@ void UPacGhostDecisionComponent::ChooseDirection()
                 }
             }
         }
-        else if (Personality == EPacGhostPersonality::Clyde)
+        else if (Personality == EPacGhostType::Clyde)
         {
             FPacGridPosition const
                 ClydePosition = MovementComponent->GetCurrentGridPosition();
@@ -475,7 +482,7 @@ void UPacGhostDecisionComponent::ChooseDirection()
                 return;
             }
         }
-        else if (Personality == EPacGhostPersonality::Inky)
+        else if (Personality == EPacGhostType::Inky)
         {
             if (BlinkyMovementComponent == nullptr)
             {

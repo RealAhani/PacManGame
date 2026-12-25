@@ -6,6 +6,7 @@
 #include "PacFruitPawn.generated.h"
 // clang-format on
 
+class USoundBase;
 class USphereComponent;
 class UStaticMeshComponent;
 class UStaticMesh;
@@ -13,6 +14,7 @@ class UPacFruitDefinition;
 class UPacGhostMovementComponent;
 class UPacFruitDecisionComponent;
 class UMaterialInstanceDynamic;
+class UPacFruitDefinition;
 
 // The bonus fruit. One of these is created by APacFruitManager and re-used for
 // every spawn: it is shown with ShowFruit() and hidden with HideFruit().
@@ -35,7 +37,7 @@ public:
 
     // Applies the definition (mesh, size, speed), shows the fruit and starts
     // the float animation. Mesh may be null: the fruit is then invisible.
-    void ShowFruit(UPacFruitDefinition const & Definition, UStaticMesh* LoadedMesh);
+    void ShowFruit();
 
     void HideFruit();
 
@@ -51,9 +53,12 @@ public:
         return bShown;
     }
 
+    void Init(UPacFruitDefinition const* Data);
+
 private:
 
     void FaceCamera();
+    void ApplyData(UPacFruitDefinition const* Data);
 
     UPROPERTY(VisibleAnywhere, Category = "Components")
     TObjectPtr<USphereComponent> RootSphere;
@@ -66,6 +71,18 @@ private:
 
     UPROPERTY(VisibleAnywhere, Category = "Components")
     TObjectPtr<UPacFruitDecisionComponent> FruitDecisionComponent;
+
+    // Transient
+    // Transient Data-Asset the actual data is in the FruitManager
+    UPROPERTY(Transient)
+    TWeakObjectPtr<UPacFruitDefinition const> DataAsset;
+
+    UPROPERTY(Transient)
+    TSoftObjectPtr<USoundBase> SpawnSound;
+
+    UPROPERTY(Transient)
+    TSoftObjectPtr<USoundBase> DespawnSound;
+
 
     // How high the fruit floats above its base height, and how fast.
     UPROPERTY(EditDefaultsOnly, Category = "Float", meta = (ClampMin = "0.0"))

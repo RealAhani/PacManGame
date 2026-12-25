@@ -14,6 +14,50 @@ UPacGridMovementComponent::UPacGridMovementComponent()
     bAutoActivate = true;
 }
 
+void UPacGridMovementComponent::ReStartMovementComponent()
+{
+    CurrentDirection = EPacDirection::None;
+    CurrentRotation  = FRotator::ZeroRotator;
+    InputQueue.Reset();
+    bCrossingTunnel = false;
+    if (IsValid(Maze))
+    {
+        TargetGridPosition = CurrentGridPosition = Maze->GetPlayerStart();
+        bMovementBlocked                         = false;
+    }
+    UpdatedComponent->SetWorldRotation(FRotator::ZeroRotator);
+}
+
+void UPacGridMovementComponent::RotateTowardMovement()
+{
+    // change the rotation of the updated body that can use to rotate the pawn
+    // mesh if he is child of this updated component
+    double const TargetYaw = [&]() -> double
+    {
+        switch (CurrentDirection)
+        {
+            case EPacDirection::Up:
+                return 180.0;
+            case EPacDirection::Left:
+                return 270.0;
+            case EPacDirection::Right:
+                return 90.0;
+            case EPacDirection::Down:
+            case EPacDirection::None:
+            default:
+                return 0.0;
+        }
+    }();
+
+    // // just rotate the updated component if direction is changed from last movement direction
+    if (!FMath::IsNearlyZero(FMath::FindDeltaAngleDegrees(CurrentRotation.Yaw, TargetYaw),
+                             0.01))
+    {
+        CurrentRotation = FRotator(0.0, TargetYaw, 0.0);
+        UpdatedComponent->SetWorldRotation(CurrentRotation);
+    }
+}
+
 void UPacGridMovementComponent::TickComponent(
     float                        DeltaTime,
     ELevelTick                   TickType,
@@ -28,28 +72,22 @@ void UPacGridMovementComponent::TickComponent(
     {
         return;
     }
+    RotateTowardMovement();
     // Spend this frame's whole movement budget. When a tile is reached with
     // distance left over, start the next tile right away instead of dropping
     // the leftover and waiting for the next frame (that caused a speed hitch
     // at every tile).
     float RemainingDistance = MovementSpeed * DeltaTime;
 
-    // Safety cap so a huge DeltaTime (hitch, breakpoint) cannot loop for long.
-    constexpr int32 MaxTilesPerFrame = 4;
-
-    for (int32 Step = 0;
-         Step < MaxTilesPerFrame && RemainingDistance > KINDA_SMALL_NUMBER;
-         ++Step)
+    // Blocked or no input: stand still, drop the budget.
+    if (RemainingDistance > KINDA_SMALL_NUMBER &&
+        !(CurrentGridPosition == TargetGridPosition && !TryStartMovement()))
     {
-        if (CurrentGridPosition == TargetGridPosition && !TryStartMovement())
-        {
-            break;  // Blocked or no input: stand still, drop the budget.
-        }
-
         RemainingDistance = MoveTowardTarget(RemainingDistance);
     }
 }
 
+// desired set the current input that user send
 void UPacGridMovementComponent::SetDesiredDirection(EPacDirection const Direction)
 {
 
@@ -135,6 +173,7 @@ bool UPacGridMovementComponent::TryStartMovement()
         // We continue below and try CurrentDirection.
     }
 
+
     // -------------------------------------------------
     // 2. No usable requested direction.
     //    Continue in the current direction.
@@ -155,8 +194,6 @@ bool UPacGridMovementComponent::TryStartMovement()
     {
 
         bMovementBlocked = true;
-
-
         return false;
     }
 
@@ -164,7 +201,6 @@ bool UPacGridMovementComponent::TryStartMovement()
     {
 
         bMovementBlocked = true;
-
         return false;
     }
 
@@ -210,6 +246,9 @@ float UPacGridMovementComponent::MoveTowardTarget(float const MaxDistance)
             FPacGridPosition const EntryTile(TargetGridPosition.X,
                                              TargetGridPosition.Y);
 
+            // UpdatedComponent->SetWorldLocation(
+            // Maze->GridToWorldUnchecked(EntryTile));
+            // TODO:LOCANDROT
             UpdatedComponent->SetWorldLocation(
                 Maze->GridToWorldUnchecked(EntryTile));
 
@@ -217,6 +256,9 @@ float UPacGridMovementComponent::MoveTowardTarget(float const MaxDistance)
         }
 
         // Arrive exactly on the tile centre and hand back what is left.
+        // UpdatedComponent->SetWorldLocation(GoalWorldPosition);
+
+        // TODO:LOCANDROT
         UpdatedComponent->SetWorldLocation(GoalWorldPosition);
 
         CurrentGridPosition = TargetGridPosition;
@@ -227,13 +269,7 @@ float UPacGridMovementComponent::MoveTowardTarget(float const MaxDistance)
 
     FVector const MovementDelta = ToGoal.GetSafeNormal() * MaxDistance;
 
-    FHitResult Hit;
-
-    SafeMoveUpdatedComponent(MovementDelta,
-                             UpdatedComponent->GetComponentQuat(),
-                             false,
-                             Hit,
-                             ETeleportType::None);
+    MoveUpdatedComponent(MovementDelta, UpdatedComponent->GetComponentQuat(), false);
     return 0.0f;
 }
 
@@ -248,7 +284,12 @@ void UPacGridMovementComponent::InitializeMaze(APacMaze* InMaze)
     check(OwnerPawn);
 
     CurrentGridPosition = Maze->GetPlayerStart();
-    // Set the Player Spawn Point to an Empty tile for visual but can create bug if player neighbors tile were walls
+    // Set the Player Spawn Point to an Empty tile for visual but can create bug
+    // if player neighbors tile were walls (FIX Me , FIX_ME ,FIX-Me ) this only
+    // works bc player init befor pelletmanger init so the spanw of pellets
+    // happen after we set the tile that player spawns to empty but it create
+    // bug if pellet init befor player right now its works because i hand coded
+    // the init order : 1. pawn 2.pellet
     Maze->SetTile(CurrentGridPosition, EPacTileType::Empty);
     TargetGridPosition = CurrentGridPosition;
     bCrossingTunnel    = false;
@@ -260,8 +301,6 @@ void UPacGridMovementComponent::InitializeMaze(APacMaze* InMaze)
     FVector const StartWorldPosition = Maze->GridToWorld(CurrentGridPosition);
 
     OwnerPawn->SetActorLocation(StartWorldPosition);
-
-    // SetComponentTickEnabled(true);
 
     UE_LOG(LogPacMan,
            Log,

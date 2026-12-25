@@ -19,7 +19,7 @@ class UNiagaraSystem;
 class USoundBase;
 
 // Fires with the fruit's score when Pac-Man eats it.
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnFruitEaten, int32 /*Score*/);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnFruitEaten, int32, Score);
 
 // Owns the bonus fruit: when it appears, which fruit, where, how long it stays,
 // and eating it. Place one in the level (like the pellet and ghost managers)
@@ -52,8 +52,6 @@ public:
 
     bool IsFruitActive() const;
 
-    FOnFruitEaten OnFruitEaten;
-
 #if PAC_DEV
     // Cheat: show a fruit right now.
     void SpawnFruitNow()
@@ -62,18 +60,26 @@ public:
     }
 #endif
 
+public:
+
+    UPROPERTY(BlueprintAssignable, Category = "Event")
+    FOnFruitEaten OnFruitEaten;
+
+
 private:
 
     // -------------------- functions --------------------
+    UFUNCTION()
     void                 HandlePelletConsumed(int32 PelletScore);
     void                 SpawnFruit();
     void                 HideActiveFruit();
     void                 PlayVanishEffect() const;
-    bool                 EnsureFruitPawn();
+    bool                 EnsureFruitPawn(UPacFruitDefinition const* Definition);
     bool                 PickSpawnTile(FPacGridPosition & OutTile) const;
     UPacFruitDefinition* PickDefinition() const;
-    void                 PreloadMeshes();
+    // void                 PreloadMeshes();
     void PlayFruitSound(TSoftObjectPtr<USoundBase> const & Sound) const;
+
     // -------------------- properties --------------------
     // The kinds of fruit: Cherry, Strawberry, Peach...
     UPROPERTY(EditAnywhere, Category = "Fruit")
@@ -102,7 +108,7 @@ private:
     // Played where the fruit was when it leaves the maze uneaten (the white
     // cube poof). Optional: empty = the fruit just disappears.
     UPROPERTY(EditAnywhere, Category = "Fruit|Effects")
-    TObjectPtr<UNiagaraSystem> VanishEffect;
+    TSoftObjectPtr<UNiagaraSystem> VanishEffect;
 
 
     UPROPERTY()
@@ -125,7 +131,7 @@ private:
 
     // Keeps the preloaded meshes in memory. If this handle is released the
     // meshes can be unloaded again.
-    TSharedPtr<FStreamableHandle> MeshLoadHandle;
+    // TSharedPtr<FStreamableHandle> MeshLoadHandle;
 
     int32 PelletsEaten = 0;
     float LifeTimeLeft = 0.0f;

@@ -4,6 +4,8 @@
 #include "Logging/PacManLog.h"
 #include "PacWallStyle.h"
 
+#include "LevelLoadingUtils.h"
+
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
@@ -40,6 +42,7 @@ FTransform MakeWallTransform(FPacGridPosition const &     Position,
 
     return FTransform(Rotation, TileCentre + Offset, Scale);
 }
+
 }  // namespace
 
 UPacWallBuilderComponent::UPacWallBuilderComponent()
@@ -88,7 +91,7 @@ void UPacWallBuilderComponent::BuildWalls(FPacGrid const & Grid, float const Til
                 continue;
             }
 
-            PendingInstances.FindOrAdd(Setting.Mesh.ToSoftObjectPath())
+            PendingInstances.FindOrAdd(Setting.Mesh)
                 .Add(MakeWallTransform(Position, Placement, Setting, *Style, TileSize));
         }
     }
@@ -109,15 +112,19 @@ void UPacWallBuilderComponent::BuildWalls(FPacGrid const & Grid, float const Til
         return;
     }
 
+    // kir
     // 2. Load only the meshes that are needed, in the background.
-    TArray<FSoftObjectPath> Paths;
-    PendingInstances.GetKeys(Paths);
+    // TArray<FSoftObjectPath> Paths;
+    // PendingInstances.GetKeys(Paths);
 
-    LoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
-        Paths,
-        FStreamableDelegate::CreateUObject(this,
-                                           &UPacWallBuilderComponent::HandleMeshesLoaded));
+    // LoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+    //     Paths,
+    //     FStreamableDelegate::CreateUObject(this,
+    //                                        &UPacWallBuilderComponent::HandleMeshesLoaded));
+
+    HandleMeshesLoaded();
 }
+
 
 void UPacWallBuilderComponent::HandleMeshesLoaded()
 {
@@ -131,9 +138,10 @@ void UPacWallBuilderComponent::HandleMeshesLoaded()
     int32 InstanceCount = 0;
 
     // 3. One instanced mesh component per mesh.
-    for (TPair<FSoftObjectPath, TArray<FTransform>> const & Pair : PendingInstances)
+    for (TPair<TSoftObjectPtr<UStaticMesh>, TArray<FTransform>> const & Pair :
+         PendingInstances)
     {
-        UStaticMesh* const Mesh = Cast<UStaticMesh>(Pair.Key.ResolveObject());
+        UStaticMesh* const Mesh = LevelLoading::ResolveLoaded(Pair.Key, TEXT("Mesh"));
 
         if (Mesh == nullptr)
         {
@@ -182,7 +190,7 @@ void UPacWallBuilderComponent::HandleMeshesLoaded()
 void UPacWallBuilderComponent::ClearWalls()
 {
     // Dropping the handle cancels a load that is still running.
-    LoadHandle.Reset();
+    // LoadHandle.Reset();
     PendingInstances.Reset();
 
     for (UInstancedStaticMeshComponent* Instances : WallComponents)

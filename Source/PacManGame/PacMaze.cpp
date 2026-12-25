@@ -2,18 +2,42 @@
 
 // clang-format off
 #include "PacMaze.h"
-#include "Logging/PacManLog.h"
 
 #include "DrawDebugHelpers.h"
 #include "Components/SceneComponent.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Engine/AssetManager.h"
+#include "NiagaraFunctionLibrary.h"
 
+#include "Logging/PacManLog.h"
 #include "PacMazeDataAsset.h"
 #include "PacWallBuilderComponent.h"
 #include "PacPlayerPawn.h"
+#include "PacGameMode.h"
 // clang-format on
+
+#if WITH_EDITOR
+void APacMaze::PreviewMaze()
+{
+    bRuntimeInitialized = false;
+    InitializeRuntime();
+}
+
+void APacMaze::ClearMazePreview()
+{
+    if (WallBuilder != nullptr)
+    {
+        WallBuilder->ClearWalls();
+    }
+
+    Grid                = FPacGrid();
+    GridSize            = FIntPoint::ZeroValue;
+    bRuntimeInitialized = false;
+}
+#endif
+
 
 // Sets default values
 APacMaze::APacMaze()
@@ -45,6 +69,7 @@ APacMaze::APacMaze()
 
     CameraComponent->SetupAttachment(SpringArmComponent,
                                      USpringArmComponent::SocketName);
+
     // CameraComponent->ProjectionMode = ECameraPrioectionMode::Orthographic;
 
     // CameraComponent->OrthoWidth = 3200.0f;
@@ -64,12 +89,23 @@ void APacMaze::BeginPlay()
 
     TargetPlayer = Cast<APacPlayerPawn>(
         UGameplayStatics::GetPlayerPawn(GetWorld(), 0));
+
     if (MazeData.Get() != nullptr)
     {
         auto const sz = MazeData.Get()->GridSize;
         FPacGridPosition const pt = FPacGridPosition((sz.X / 2) - 1, (sz.Y / 2) - 1);
         auto const tmp  = GridToWorld(pt);
         CenterOfMazeMap = FVector(tmp.X, tmp.Y, 0.f);
+        // its now initilized so we can have the size of the map to get the range
+        GridRangeY = FVector2D(-1 * GridSize.Y / 2.f, GridSize.Y / 2.f);
+        GridRangeY *= TileSize;
+        GridRangeX = FVector2D(-1 * GridSize.X / 2.f, GridSize.X / 2.f);
+        GridRangeX *= TileSize;
+    }
+
+    if (APacGameMode* GM = GetWorld()->GetAuthGameMode<APacGameMode>())
+    {
+        GM->OnGameStarted.AddUObject(this, &APacMaze::GameStart);
     }
 }
 
@@ -105,11 +141,11 @@ void APacMaze::Tick(float const DeltaTime)
     float const OffsetA = FVector::DotProduct(ToPlayer, AxisA);
     float const OffsetB = FVector::DotProduct(ToPlayer, AxisB);
 
-    float const DesiredA = FMath::GetMappedRangeValueClamped(FVector2D(-1500, 1500),
-                                                             FVector2D(-950, 1000),
+    float const DesiredA = FMath::GetMappedRangeValueClamped(GridRangeY,
+                                                             CameraRangeVertical,
                                                              OffsetA);
-    float const DesiredB = FMath::GetMappedRangeValueClamped(FVector2D(-1000, 1000),
-                                                             FVector2D(-300, 450),
+    float const DesiredB = FMath::GetMappedRangeValueClamped(GridRangeX,
+                                                             CameraRangeHorizental,
                                                              OffsetB);
 
     FVector const DesiredLoc = Home + AxisA * DesiredA + AxisB * DesiredB;
@@ -125,6 +161,22 @@ void APacMaze::Tick(float const DeltaTime)
                          DesiredLoc,
                          DeltaTime,
                          SpringArmTrackSpeed));
+}
+
+void APacMaze::GameStart() const
+{
+    if (MazeData)
+    {
+        UGameplayStatics::PlaySound2D(GetWorld(), MazeData->IntroSound.Get());
+        UNiagaraFunctionLibrary::SpawnSystemAtLocation(this,
+                                                       MazeData->SpawnEffect.Get(),
+                                                       FVector(0.f, 0.f, 50000.f),
+                                                       FRotator::ZeroRotator,
+                                                       FVector::OneVector,
+                                                       true,
+                                                       true,
+                                                       ENCPoolMethod::AutoRelease);
+    }
 }
 
 void APacMaze::InitializeRuntime()
@@ -166,7 +218,6 @@ void APacMaze::InitializeRuntime()
         WallBuilder->BuildWalls(Grid, TileSize);
     }
 
-
     UE_LOG(LogPacMan,
            Warning,
            TEXT("PAC: Maze initialized. Size=(%d,%d), Data=%s"),
@@ -174,27 +225,6 @@ void APacMaze::InitializeRuntime()
            GridSize.Y,
            *GetNameSafe(MazeData));
 }
-
-#if WITH_EDITOR
-void APacMaze::PreviewMaze()
-{
-    bRuntimeInitialized = false;
-    InitializeRuntime();
-}
-
-void APacMaze::ClearMazePreview()
-{
-    if (WallBuilder != nullptr)
-    {
-        WallBuilder->ClearWalls();
-    }
-
-    Grid                = FPacGrid();
-    GridSize            = FIntPoint::ZeroValue;
-    bRuntimeInitialized = false;
-}
-#endif
-
 
 bool APacMaze::ValidateStartPositions() const
 {
@@ -284,6 +314,66 @@ bool APacMaze::ValidateStartPositions() const
     return true;
 }
 
+void APacMaze::DrawDebugMaze() const
+{
+    // Nothing to draw if the layout failed to load (the error is already
+    // logged); GetPlayerStart() below would also assert.
+    if (!bRuntimeInitialized || !bDrawDebugWalls)
+    {
+        return;
+    }
+    for (int32 Y = 0; Y < GridSize.Y; ++Y)
+    {
+        for (int32 X = 0; X < GridSize.X; ++X)
+        {
+            FPacGridPosition const Position(X, Y);
+            EPacTileType const     Tile = GetTile(Position);
+
+            FVector const WorldPosition = GridToWorld(Position);
+
+            FVector const BoxExtent = WallExtent;
+
+            if (Tile == EPacTileType::Wall)
+            {
+
+                DrawDebugBox(GetWorld(),
+                             WorldPosition,
+                             BoxExtent,
+                             FColor::Blue,
+                             true,
+                             -1.0f,
+                             0,
+                             2.0f);
+            }
+            else if (Tile == EPacTileType::GhostHouse)
+            {
+                DrawDebugBox(GetWorld(),
+                             WorldPosition,
+                             BoxExtent * 0.5,
+                             FColor::Magenta,
+                             true,
+                             -1.0f,
+                             0,
+                             1.0f);
+            }
+            else if (Tile == EPacTileType::Pellet)
+            {
+                // DrawDebugPoint(GetWorld(), WorldPosition, 10.0f, FColor::Yellow, true, -1.0f);
+            }
+        }
+    }
+    FPacGridPosition const PlayerStart = GetPlayerStart();
+
+    DrawDebugSphere(GetWorld(),
+                    GridToWorld(PlayerStart),
+                    TileSize * 0.2f,
+                    16,
+                    FColor::Green,
+                    true,
+                    -1.0f,
+                    0,
+                    2.0f);
+}
 
 bool APacMaze::IsValidGridPosition(FPacGridPosition const & Position) const
 {
@@ -366,67 +456,6 @@ bool APacMaze::TryGetTile(FPacGridPosition const & Position,
                           EPacTileType &           OutTile) const
 {
     return Grid.TryGetTile(Position, OutTile);
-}
-
-void APacMaze::DrawDebugMaze() const
-{
-    // Nothing to draw if the layout failed to load (the error is already
-    // logged); GetPlayerStart() below would also assert.
-    if (!bRuntimeInitialized || !bDrawDebugWalls)
-    {
-        return;
-    }
-    for (int32 Y = 0; Y < GridSize.Y; ++Y)
-    {
-        for (int32 X = 0; X < GridSize.X; ++X)
-        {
-            FPacGridPosition const Position(X, Y);
-            EPacTileType const     Tile = GetTile(Position);
-
-            FVector const WorldPosition = GridToWorld(Position);
-
-            FVector const BoxExtent = WallExtent;
-
-            if (Tile == EPacTileType::Wall)
-            {
-
-                DrawDebugBox(GetWorld(),
-                             WorldPosition,
-                             BoxExtent,
-                             FColor::Blue,
-                             true,
-                             -1.0f,
-                             0,
-                             2.0f);
-            }
-            else if (Tile == EPacTileType::GhostHouse)
-            {
-                DrawDebugBox(GetWorld(),
-                             WorldPosition,
-                             BoxExtent * 0.5,
-                             FColor::Magenta,
-                             true,
-                             -1.0f,
-                             0,
-                             1.0f);
-            }
-            else if (Tile == EPacTileType::Pellet)
-            {
-                // DrawDebugPoint(GetWorld(), WorldPosition, 10.0f, FColor::Yellow, true, -1.0f);
-            }
-        }
-    }
-    FPacGridPosition const PlayerStart = GetPlayerStart();
-
-    DrawDebugSphere(GetWorld(),
-                    GridToWorld(PlayerStart),
-                    TileSize * 0.2f,
-                    16,
-                    FColor::Green,
-                    true,
-                    -1.0f,
-                    0,
-                    2.0f);
 }
 
 FPacGridPosition APacMaze::GetPlayerStart() const

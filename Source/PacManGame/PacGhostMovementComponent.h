@@ -13,6 +13,10 @@ class APacMaze;
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnGhostGridPositionChanged,
                                     FPacGridPosition const &);
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnGhostDirectionChanged,
+                                            EPacDirection const,
+                                            TravelDirection);
+
 UCLASS(ClassGroup = (PacMan), meta = (BlueprintSpawnableComponent))
 class PACMANGAME_API UPacGhostMovementComponent : public UPawnMovementComponent
 {
@@ -41,11 +45,16 @@ public:
 
     FOnGhostGridPositionChanged OnGridPositionChanged;
 
+    UPROPERTY(VisibleAnywhere, BlueprintAssignable, Category = "Grid Movement")
+    FOnGhostDirectionChanged OnDirectionChanged;
+
 protected:
 
     virtual void TickComponent(float      DeltaTime,
                                ELevelTick TickType,
                                FActorComponentTickFunction* ThisTickFunction) override;
+
+    virtual void BeginPlay() override;
 
 private:
 
@@ -69,7 +78,10 @@ private:
     UPROPERTY(VisibleInstanceOnly, Category = "Grid Movement")
     FPacGridPosition TargetGridPosition;
 
-    UPROPERTY(VisibleInstanceOnly, Category = "Grid Movement")
+    UPROPERTY(VisibleAnywhere,
+              BlueprintReadOnly,
+              Category = "Grid Movement",
+              meta     = (AllowPrivateAccess = "true"))
     EPacDirection TravelDirection = EPacDirection::None;
 
     UPROPERTY(VisibleInstanceOnly, Category = "Grid Movement")

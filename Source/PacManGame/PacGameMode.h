@@ -29,6 +29,7 @@ enum class EPacGameState : uint8
 
 DECLARE_MULTICAST_DELEGATE(FOnPacGameOver);
 DECLARE_MULTICAST_DELEGATE(FOnPacLevelCompelet);
+DECLARE_MULTICAST_DELEGATE(FOnPacGameStarted);  // Specific to the game start
 
 UCLASS()
 class PACMANGAME_API APacGameMode : public AGameModeBase
@@ -37,9 +38,17 @@ class PACMANGAME_API APacGameMode : public AGameModeBase
 
 public:
 
+    FOnPacGameStarted OnGameStarted;
+    bool              IsGameStarted() const
+    {
+        return bGameStarted;
+    }
+
     APacGameMode();
-    virtual void       BeginPlay() override;
-    virtual void       Tick(float DeltaSeconds) override;
+    virtual void BeginPlay() override;
+    virtual void Tick(float DeltaSeconds) override;
+    virtual void EndPlay(EEndPlayReason::Type const Reason) override;
+
     APacMaze*          GetMaze() const;
     APacPelletManager* GetPelletManager() const;
     APacGhostManager*  GetGhostManager() const;
@@ -65,14 +74,23 @@ public:
 
 private:
 
+    UFUNCTION()
+    void HandleLevelReady();
+    void PrepareGame();    // heavy work, runs behind the loading screen
+    void BeginGameplay();  // light work, runs when the screen is gone
+
     void HandleAllPelletsConsumed();
     // Wires the whole level together in ONE fixed order (see the .cpp).
     // Nothing else may depend on BeginPlay order between actors.
     bool InitializeLevel();
+
+    UFUNCTION()
     void AddScoreToPlayer(int32 Amount);
+
+    UFUNCTION()
     void HandlePowerPelletConsumed();
     // -------------------- collision / lives --------------------
-    void BeginReady();
+    void GameStart();
     void StartPlaying();
     void CheckGhostCollision();
     void CheckFruitContact();
@@ -82,7 +100,9 @@ private:
     void SetGameState(EPacGameState NewState);
     void GameOver();
 
+private:
 
+    bool bGameStarted = false;
     // Number of lives at the start of a game.
     UPROPERTY(EditDefaultsOnly, Category = "Rules", meta = (ClampMin = "1"))
     int32 StartingLives = 3;
@@ -113,13 +133,22 @@ private:
     UPROPERTY()
     TObjectPtr<APacMaze> Maze;
 
-    UPROPERTY()
+    UPROPERTY(VisibleAnyWhere,
+              BlueprintReadWrite,
+              Category = "Manager",
+              meta     = (AllowPrivateAccess = "true"))
     TObjectPtr<APacPelletManager> PelletManager;
 
-    UPROPERTY()
+    UPROPERTY(VisibleAnyWhere,
+              BlueprintReadWrite,
+              Category = "Manager",
+              meta     = (AllowPrivateAccess = "true"))
     TObjectPtr<APacGhostManager> GhostManager;
 
     // Optional: a level without a fruit manager simply has no fruit.
-    UPROPERTY()
+    UPROPERTY(VisibleAnyWhere,
+              BlueprintReadWrite,
+              Category = "Manager",
+              meta     = (AllowPrivateAccess = "true"))
     TObjectPtr<APacFruitManager> FruitManager;
 };
