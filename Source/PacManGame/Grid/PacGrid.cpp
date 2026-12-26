@@ -38,6 +38,10 @@ bool TryParseTileCharacter(TCHAR const Character, EPacTileType & OutTile)
         case TEXT('H'):
             OutTile = EPacTileType::GhostHouse;
             return true;
+        case TEXT('D'):
+            OutTile = EPacTileType::GhostDoor;
+            return true;
+
         case TEXT('T'):
             OutTile = EPacTileType::Tunnel;
             return true;
@@ -124,6 +128,8 @@ bool FPacGrid::TryParse(FString const & Layout,
             Result.Tiles[Y * ExpectedSize.X + X] = Tile;
         }
     }
+    Result.bHasGhostDoor = Result.CountTiles(EPacTileType::GhostDoor) > 0;
+
 
     OutGrid = MoveTemp(Result);
     return true;
@@ -178,7 +184,17 @@ bool FPacGrid::IsWalkable(FPacGridPosition const & Position,
         return false;
     }
 
-    return bAllowGhostHouse || Tile != EPacTileType::GhostHouse;
+    if (bAllowGhostHouse)
+    {
+        return true;
+    }
+
+    if (Tile == EPacTileType::GhostDoor)
+    {
+        return bGhostDoorOpen;
+    }
+
+    return bHasGhostDoor || Tile != EPacTileType::GhostHouse;
 }
 
 bool FPacGrid::IsGhostHouse(FPacGridPosition const & Position) const
@@ -186,6 +202,13 @@ bool FPacGrid::IsGhostHouse(FPacGridPosition const & Position) const
     return IsValidPosition(Position) &&
            Tiles[GetIndex(Position)] == EPacTileType::GhostHouse;
 }
+
+bool FPacGrid::IsGhostDoor(FPacGridPosition const & Position) const
+{
+    return IsValidPosition(Position) &&
+           Tiles[GetIndex(Position)] == EPacTileType::GhostDoor;
+}
+
 
 bool FPacGrid::IsTunnel(FPacGridPosition const & Position) const
 {
@@ -546,6 +569,37 @@ bool FPacGrid::TryGetWallPieceFallback(EPacWallPiece const Piece,
             return false;
     }
 }
+
+bool FPacGrid::TryGetDoorPlacement(FPacGridPosition const & Position,
+                                   FPacWallPlacement &      OutPlacement) const
+{
+    OutPlacement = FPacWallPlacement();
+
+    if (!IsGhostDoor(Position))
+    {
+        return false;
+    }
+
+    OutPlacement.Piece = EPacWallPiece::Door;
+
+    // Clockwise from South: each step is one quarter turn.
+    EPacDirection const HouseSides[] = {EPacDirection::Down,
+                                        EPacDirection::Left,
+                                        EPacDirection::Up,
+                                        EPacDirection::Right};
+
+    for (int32 Turns = 0; Turns < 4; ++Turns)
+    {
+        if (IsGhostHouse(GetNeighbor(Position, HouseSides[Turns])))
+        {
+            OutPlacement.QuarterTurns = Turns;
+            break;
+        }
+    }
+
+    return true;
+}
+
 
 bool FPacGrid::TryGetWallPlacement(FPacGridPosition const & Position,
                                    bool const               bOutsideIsWall,

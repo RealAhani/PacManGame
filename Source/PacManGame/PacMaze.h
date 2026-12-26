@@ -18,6 +18,9 @@ class USpringArmComponent;
 class APacPlayerPawn;
 class UPacWallBuilderComponent;
 
+// The ghost house door opened (true) or closed (false).
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnGhostDoorStateChanged, bool, bIsOpen);
+
 /**
  * The Unreal side of the maze: world positions, camera and debug drawing.
  * All tile data and grid rules live in FPacGrid (see Grid/PacGrid.h); the
@@ -46,11 +49,36 @@ public:
 
     bool IsValidGridPosition(FPacGridPosition const & Position) const;
 
-    // Walkable = not a wall and not the ghost house; pass true to allow the house.
-    bool    IsWalkable(FPacGridPosition const & Position,
-                       bool                     bAllowGhostHouse = false) const;
-    bool    IsGhostHouseTile(FPacGridPosition const & Position) const;
-    bool    IsTunnelTile(FPacGridPosition const & Position) const;
+    //  See FPacGrid::IsWalkable (follows the door's open / closed state).
+    bool IsWalkable(FPacGridPosition const & Position,
+                    bool                     bAllowGhostHouse = false) const;
+    bool IsGhostHouseTile(FPacGridPosition const & Position) const;
+    bool IsTunnelTile(FPacGridPosition const & Position) const;
+    bool IsGhostDoorTile(FPacGridPosition const & Position) const;
+    bool HasGhostDoor() const
+    {
+        return Grid.HasGhostDoor();
+    }
+
+    // -------------------- ghost house door --------------------
+    // Opens the door for GhostDoorOpenSeconds (restarts the time if open).
+    void OpenGhostDoor();
+    void CloseGhostDoor();
+    // Called by the ghost manager while play is running. The door does not
+    // close while someone is in the doorway.
+    void TickGhostDoor(float DeltaSeconds);
+    // Movement components report whether they are on, or moving onto, the door
+    // tile.
+    void SetDoorwayOccupant(UObject const* Occupant, bool bInDoorway);
+
+    UFUNCTION(BlueprintPure, Category = "Maze|Door")
+    bool IsGhostDoorOpen() const
+    {
+        return bGhostDoorOpen;
+    }
+
+    UPROPERTY(BlueprintAssignable, Category = "Maze|Door")
+    FOnGhostDoorStateChanged OnGhostDoorStateChanged;
     FVector GridToWorld(FPacGridPosition const & Position) const;
     // Also accepts positions outside the grid (the tile just beyond a tunnel).
     FVector GridToWorldUnchecked(FPacGridPosition const & Position) const;
@@ -101,11 +129,26 @@ protected:
 private:
 
     // -------------------- functions --------------------
-    bool ValidateStartPositions() const;
+    bool ValidateStartPositions(FString & OutError) const;
     void GameStart() const;
 
     // -------------------- properties --------------------
     bool bRuntimeInitialized = false;
+    // Why the last InitializeRuntime() failed.
+    FString LoadError;
+
+
+    bool  bGhostDoorOpen    = false;
+    float GhostDoorTimeLeft = 0.0f;
+    // Weak: a fruit destroyed in the doorway must not hold the door forever.
+    TSet<TWeakObjectPtr<UObject const>> DoorwayOccupants;
+
+    // How long the door stays open after a ghost last used it.
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Maze|Door",
+              meta     = (ClampMin = "0.1", AllowPrivateAccess = "true"))
+    float GhostDoorOpenSeconds = 1.5f;
 
     FPacGrid Grid;
 

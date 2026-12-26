@@ -85,6 +85,15 @@ void APacMaze::BeginPlay()
     Super::BeginPlay();
 
     InitializeRuntime();
+
+    // Stop here with the real reason. Carrying on would only hit an unrelated
+    // looking assert later. (Not in InitializeRuntime: that also runs in the
+    // editor, outside Play.)
+    if (!bRuntimeInitialized)
+    {
+        UE_LOG(LogPacMan, Fatal, TEXT("PAC: Maze failed to load. %s"), *LoadError);
+    }
+
     DrawDebugMaze();
 
     TargetPlayer = Cast<APacPlayerPawn>(
@@ -186,8 +195,11 @@ void APacMaze::InitializeRuntime()
         return;
     }
 
+    LoadError.Reset();
+
     if (MazeData == nullptr)
     {
+        LoadError = TEXT("No MazeData asset is assigned to the maze.");
         return;
     }
 
@@ -195,15 +207,21 @@ void APacMaze::InitializeRuntime()
 
     if (!FPacGrid::TryParse(MazeData->Layout, MazeData->GridSize, Grid, ParseError))
     {
-        UE_LOG(LogPacMan, Error, TEXT("Maze '%s': %s"), *MazeData->GetName(), *ParseError);
+        LoadError = FString::Printf(TEXT("Maze '%s': %s"),
+                                    *MazeData->GetName(),
+                                    *ParseError);
+        UE_LOG(LogPacMan, Error, TEXT("%s"), *LoadError);
 
         return;
     }
 
     GridSize = Grid.GetSize();
 
-    if (!ValidateStartPositions())
+    if (!ValidateStartPositions(LoadError))
     {
+        UE_LOG(LogPacMan, Error, TEXT("%s"), *LoadError);
+
+
         // Leave the maze in a clean "not initialized" state.
         Grid     = FPacGrid();
         GridSize = FIntPoint::ZeroValue;
@@ -226,18 +244,17 @@ void APacMaze::InitializeRuntime()
            *GetNameSafe(MazeData));
 }
 
-bool APacMaze::ValidateStartPositions() const
+bool APacMaze::ValidateStartPositions(FString & OutError) const
 {
     FPacGridPosition const PlayerStart = MazeData->PlayerStart;
 
     if (!Grid.IsValidPosition(PlayerStart))
     {
-        UE_LOG(LogPacMan,
-               Error,
-               TEXT("Maze '%s' has an invalid PlayerStart at (%d, %d)."),
-               *MazeData->GetName(),
-               PlayerStart.X,
-               PlayerStart.Y);
+        OutError = FString::Printf(TEXT("Maze '%s' has an invalid "
+                                        "PlayerStart at (%d, %d)."),
+                                   *MazeData->GetName(),
+                                   PlayerStart.X,
+                                   PlayerStart.Y);
 
         return false;
     }
@@ -248,27 +265,25 @@ bool APacMaze::ValidateStartPositions() const
 
         if (!Grid.IsValidPosition(GhostStart))
         {
-            UE_LOG(LogPacMan,
-                   Error,
-                   TEXT("Maze '%s' has invalid GhostStart[%d] at (%d, %d)."),
-                   *MazeData->GetName(),
-                   Index,
-                   GhostStart.X,
-                   GhostStart.Y);
+            OutError = FString::Printf(TEXT("Maze '%s' has invalid "
+                                            "GhostStart[%d] at (%d, %d)."),
+                                       *MazeData->GetName(),
+                                       Index,
+                                       GhostStart.X,
+                                       GhostStart.Y);
 
             return false;
         }
 
         if (!Grid.IsWalkable(GhostStart, true))
         {
-            UE_LOG(LogPacMan,
-                   Error,
-                   TEXT("Maze '%s' has GhostStart[%d] at (%d, %d), "
-                        "but that cell is a wall."),
-                   *MazeData->GetName(),
-                   Index,
-                   GhostStart.X,
-                   GhostStart.Y);
+            OutError = FString::Printf(TEXT("Maze '%s' has GhostStart[%d] "
+                                            "at (%d, %d), "
+                                            "but that cell is a wall."),
+                                       *MazeData->GetName(),
+                                       Index,
+                                       GhostStart.X,
+                                       GhostStart.Y);
 
             return false;
         }
@@ -279,35 +294,48 @@ bool APacMaze::ValidateStartPositions() const
             FPacGridPosition const Exit = MazeData->GhostHouseExit;
 
             EPacDirection FirstStep = EPacDirection::None;
+            if (Grid.IsGhostDoor(Exit))
+            {
+                OutError = FString::Printf(TEXT("Maze '%s': GhostHouseExit "
+                                                "(%d, %d) is the door tile "
+                                                "'D'. Set it to the street "
+                                                "tile just outside the "
+                                                "door."),
+                                           *MazeData->GetName(),
+                                           Exit.X,
+                                           Exit.Y);
 
-            if (!Grid.IsWalkable(Exit) ||
+                return false;
+            }
+
+
+            if (!Grid.IsWalkable(Exit) || Grid.IsGhostHouse(Exit) ||
                 !Grid.FindFirstStep(GhostStart, Exit, EPacDirection::None, FirstStep, true))
             {
-                UE_LOG(LogPacMan,
-                       Error,
-                       TEXT("Maze '%s': GhostStart[%d] is inside the ghost "
-                            "house, but GhostHouseExit (%d, %d) is not a "
-                            "street "
-                            "tile reachable from it."),
-                       *MazeData->GetName(),
-                       Index,
-                       Exit.X,
-                       Exit.Y);
+                OutError = FString::Printf(TEXT("Maze '%s': GhostStart[%d] "
+                                                "is inside the ghost "
+                                                "house, but GhostHouseExit "
+                                                "(%d, %d) is not a "
+                                                "street "
+                                                "tile reachable from it."),
+                                           *MazeData->GetName(),
+                                           Index,
+                                           Exit.X,
+                                           Exit.Y);
 
                 return false;
             }
         }
     }
 
-    if (!Grid.IsWalkable(PlayerStart))
+    if (!Grid.IsWalkable(PlayerStart) || Grid.IsGhostHouse(PlayerStart))
     {
-        UE_LOG(LogPacMan,
-               Error,
-               TEXT("Maze '%s' has PlayerStart at (%d, %d), but that cell is a "
-                    "wall or inside the ghost house."),
-               *MazeData->GetName(),
-               PlayerStart.X,
-               PlayerStart.Y);
+        OutError = FString::Printf(TEXT("Maze '%s' has PlayerStart at (%d, "
+                                        "%d), but that cell is a "
+                                        "wall or inside the ghost house."),
+                                   *MazeData->GetName(),
+                                   PlayerStart.X,
+                                   PlayerStart.Y);
 
         return false;
     }
@@ -355,6 +383,17 @@ void APacMaze::DrawDebugMaze() const
                              -1.0f,
                              0,
                              1.0f);
+            }
+            else if (Tile == EPacTileType::GhostDoor)
+            {
+                DrawDebugBox(GetWorld(),
+                             WorldPosition,
+                             BoxExtent * 0.5,
+                             FColor::Orange,
+                             true,
+                             -1.0f,
+                             0,
+                             2.0f);
             }
             else if (Tile == EPacTileType::Tunnel)
             {
@@ -415,6 +454,73 @@ bool APacMaze::IsGhostHouseTile(FPacGridPosition const & Position) const
 bool APacMaze::IsTunnelTile(FPacGridPosition const & Position) const
 {
     return Grid.IsTunnel(Position);
+}
+
+bool APacMaze::IsGhostDoorTile(FPacGridPosition const & Position) const
+{
+    return Grid.IsGhostDoor(Position);
+}
+
+void APacMaze::OpenGhostDoor()
+{
+    GhostDoorTimeLeft = GhostDoorOpenSeconds;
+
+    if (!bGhostDoorOpen)
+    {
+        bGhostDoorOpen = true;
+        Grid.SetGhostDoorOpen(true);
+        OnGhostDoorStateChanged.Broadcast(true);
+    }
+}
+
+void APacMaze::CloseGhostDoor()
+{
+    GhostDoorTimeLeft = 0.0f;
+
+    if (bGhostDoorOpen)
+    {
+        bGhostDoorOpen = false;
+        Grid.SetGhostDoorOpen(false);
+        OnGhostDoorStateChanged.Broadcast(false);
+    }
+}
+
+void APacMaze::SetDoorwayOccupant(UObject const* Occupant, bool const bInDoorway)
+{
+    if (bInDoorway)
+    {
+        DoorwayOccupants.Add(Occupant);
+    }
+    else
+    {
+        DoorwayOccupants.Remove(Occupant);
+    }
+}
+
+
+void APacMaze::TickGhostDoor(float const DeltaSeconds)
+{
+    if (!bGhostDoorOpen)
+    {
+        return;
+    }
+
+    GhostDoorTimeLeft -= DeltaSeconds;
+
+    // Drop occupants that no longer exist.
+    for (auto It = DoorwayOccupants.CreateIterator(); It; ++It)
+    {
+        if (!It->IsValid())
+        {
+            It.RemoveCurrent();
+        }
+    }
+
+    // Like a lift door: time is up, but wait until the doorway is clear.
+    if (GhostDoorTimeLeft <= 0.0f && DoorwayOccupants.IsEmpty())
+    {
+        CloseGhostDoor();
+    }
 }
 
 

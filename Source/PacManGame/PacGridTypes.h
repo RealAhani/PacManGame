@@ -26,7 +26,9 @@ enum class EPacTileType : uint8
     // or returning to it after being eaten may walk here. Never Pac-Man.
     GhostHouse,
     // Open floor inside the side tunnel, without pellets. Ghosts are slower here.
-    Tunnel
+    Tunnel,
+    // The ghost house door. Same rule as GhostHouse: only permitted ghosts pass.
+    GhostDoor
 };
 
 // The wall mesh pieces. Every wall tile looks at its 8 neighbours and becomes
@@ -70,7 +72,10 @@ enum class EPacWallPiece : uint8
     CrossFill2Adjacent,
     CrossFill2Opposite,
     CrossFill3,
-    Solid
+    Solid,
+    // The ghost house door. Not auto-tiled from wall neighbours. Base
+    // orientation: spans East-West, house to the South, street to the North.
+    Door
 };
 
 

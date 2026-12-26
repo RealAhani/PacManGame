@@ -365,7 +365,9 @@ bool APacFruitManager::PickSpawnTile(FPacGridPosition & OutTile) const
         {
             FPacGridPosition const Tile(X, Y);
 
-            if (!Grid.IsWalkable(Tile))
+            // Never spawn in the house, even while its door is open.
+            if (!Grid.IsWalkable(Tile) || Grid.IsGhostHouse(Tile) ||
+                Grid.IsGhostDoor(Tile))
             {
                 continue;
             }

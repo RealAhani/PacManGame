@@ -59,6 +59,7 @@ void APacGhostManager::Tick(float const DeltaSeconds)
     }
 
     ReviveArrivedGhosts();
+    Maze->TickGhostDoor(DeltaSeconds);
     TickLockdowns(DeltaSeconds);
     TickReleases(DeltaSeconds);
 
@@ -583,6 +584,7 @@ void APacGhostManager::ResetGhosts()
     int32 const StartWave = FMath::Max(1, WaveCount);
 
     RestartSchedule(StartWave);
+    Maze->CloseGhostDoor();
 
     // Ignore rounds until play begins.
     bWaveClockArmed = false;

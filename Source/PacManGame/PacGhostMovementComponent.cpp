@@ -52,6 +52,11 @@ void UPacGhostMovementComponent::TickComponent(
     {
         RemainingDistance = MoveTowardTarget(RemainingDistance);
     }
+
+    // Every frame, so the door knows while this entity is in the doorway.
+    Maze->SetDoorwayOccupant(this,
+                             Maze->IsGhostDoorTile(CurrentGridPosition) ||
+                                 Maze->IsGhostDoorTile(TargetGridPosition));
 }
 
 bool UPacGhostMovementComponent::IsInTunnel() const
@@ -139,9 +144,24 @@ bool UPacGhostMovementComponent::TryStartMovement()
         return false;
     }
 
-    // Even if a stale direction is left over, a ghost cannot step into the
-    // house unless it is allowed to.
-    if (!Maze->IsWalkable(NextPosition, bCanEnterGhostHouse))
+    bool const bEnteringDoor = Maze->IsGhostDoorTile(NextPosition);
+
+    if (bEnteringDoor && bDoorForbidden)
+    {
+        return false;
+    }
+
+    // Open on the way in, and keep it open while leaving the door tile.
+    if (bMayOpenDoor &&
+        (bEnteringDoor || Maze->IsGhostDoorTile(CurrentGridPosition)))
+    {
+        Maze->OpenGhostDoor();
+    }
+
+    // Even if a stale direction is left over, a ghost cannot pass a closed door
+    // (or, in a maze without one, step into a house it is not allowed in).
+    if (!Maze->IsWalkable(NextPosition,
+                          bCanEnterGhostHouse && !Maze->HasGhostDoor()))
     {
         return false;
     }

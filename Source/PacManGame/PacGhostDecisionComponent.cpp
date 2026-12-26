@@ -133,11 +133,33 @@ bool UPacGhostDecisionComponent::CanEnterHouse() const
            BehaviorMode == EPacGhostBehaviorMode::Eaten;
 }
 
+bool UPacGhostDecisionComponent::MayOpenDoor() const
+{
+    if (BehaviorMode == EPacGhostBehaviorMode::Frightened)
+    {
+        return false;
+    }
+
+    return HouseState == EPacGhostHouseState::Leaving ||
+           (BehaviorMode == EPacGhostBehaviorMode::Eaten &&
+            HouseState == EPacGhostHouseState::Outside);
+}
+
+bool UPacGhostDecisionComponent::PlansThroughDoor() const
+{
+    check(Maze);
+    return Maze->HasGhostDoor() ? MayOpenDoor() : CanEnterHouse();
+}
+
+
 void UPacGhostDecisionComponent::UpdateHousePermission()
 {
     if (MovementComponent != nullptr)
     {
         MovementComponent->SetCanEnterGhostHouse(CanEnterHouse());
+        MovementComponent->SetDoorRules(MayOpenDoor(),
+                                        BehaviorMode ==
+                                            EPacGhostBehaviorMode::Frightened);
     }
 }
 
@@ -337,7 +359,8 @@ void UPacGhostDecisionComponent::ApplyMode(EPacGhostBehaviorMode const NewMode)
     // street.
     if (NewMode == EPacGhostBehaviorMode::Frightened &&
         HouseState == EPacGhostHouseState::Leaving &&
-        Maze->IsGhostHouseTile(MovementComponent->GetTargetGridPosition()))
+        (Maze->IsGhostHouseTile(MovementComponent->GetTargetGridPosition()) ||
+         Maze->IsGhostDoorTile(MovementComponent->GetTargetGridPosition())))
     {
         HouseState   = EPacGhostHouseState::InHouse;
         bExitPending = true;
@@ -420,6 +443,16 @@ void UPacGhostDecisionComponent::HandleGridPositionChanged(FPacGridPosition cons
     // decision below already sees it.
     TryArriveHome(Position);
 
+    // A hunting ghost that walked in through an open door and finds it closed
+    // lets itself out.
+    if (Maze->HasGhostDoor() && !Maze->IsGhostDoorOpen() && IsDangerous() &&
+        HouseState == EPacGhostHouseState::Outside &&
+        Maze->IsGhostHouseTile(Position))
+    {
+        StartLeavingHouse();
+    }
+
+
     // The ghost just arrived on a tile: this is the real decision point.
     ChooseDirection();
     // A pending "reverse after mode switch" permission is used up once.
@@ -437,7 +470,14 @@ bool UPacGhostDecisionComponent::IsDirectionWalkable(
         return false;
     }
 
-    return Maze->IsWalkable(Neighbor, CanEnterHouse());
+    // Frightened ghosts never use the door, open or not.
+    if (BehaviorMode == EPacGhostBehaviorMode::Frightened &&
+        Maze->IsGhostDoorTile(Neighbor))
+    {
+        return false;
+    }
+
+    return Maze->IsWalkable(Neighbor, PlansThroughDoor());
 }
 
 
@@ -456,7 +496,7 @@ bool UPacGhostDecisionComponent::ChooseDirectionTowardTarget(
 
     FPacGridPosition ResolvedTargetPosition;
 
-    bool const bAllowHouse = CanEnterHouse();
+    bool const bAllowHouse = PlansThroughDoor();
 
     if (!Grid.FindNearestWalkable(TargetPosition, ResolvedTargetPosition, bAllowHouse))
     {
@@ -503,15 +543,16 @@ bool UPacGhostDecisionComponent::ChooseDirectionTowardTarget(
         return true;
     }
 
+    // For example Pac-Man is behind the closed door: wander meanwhile.
     UE_LOG(LogPacMan,
-           Warning,
+           Verbose,
            TEXT("PAC: No path from (%d,%d) to target (%d,%d)."),
            StartPosition.X,
            StartPosition.Y,
            ResolvedTargetPosition.X,
            ResolvedTargetPosition.Y);
 
-    return false;
+    return ChooseRandomDirection();
 }
 
 void UPacGhostDecisionComponent::ChooseDirection()

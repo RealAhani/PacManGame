@@ -46,7 +46,8 @@ public:
     // -------------------- building --------------------
 
     // Parses a text layout. '#' wall, '.' pellet, 'o' power pellet, '-' empty,
-    // 'H' ghost house (inside floor, no pellets), 'T' tunnel (no pellets).
+    // 'H' ghost house (inside floor, no pellets), 'T' tunnel (no pellets),
+    // 'D' ghost house door.
     // Line endings may be \n or \r\n, trailing blank lines are ignored.
     // On failure returns false, leaves OutGrid empty and fills OutError.
     static bool TryParse(FString const & Layout,
@@ -64,12 +65,24 @@ public:
     bool         IsValidPosition(FPacGridPosition const & Position) const;
     EPacTileType GetTile(FPacGridPosition const & Position) const;
     bool TryGetTile(FPacGridPosition const & Position, EPacTileType & OutTile) const;
-    // Walkable = not a wall and not the ghost house. Pass true to also allow
-    // the ghost house (for ghosts that may be in it).
+    // Walkable = not a wall, and:
+    //   maze with a door: the door only while it is open (the house behind it
+    //                     is plain floor, the door is the only barrier);
+    //   maze without one: not the ghost house.
+    // Pass true to ignore both the door and the house rule.
     bool IsWalkable(FPacGridPosition const & Position,
                     bool                     bAllowGhostHouse = false) const;
     bool IsGhostHouse(FPacGridPosition const & Position) const;
     bool IsTunnel(FPacGridPosition const & Position) const;
+    bool IsGhostDoor(FPacGridPosition const & Position) const;
+    bool HasGhostDoor() const
+    {
+        return bHasGhostDoor;
+    }
+    void SetGhostDoorOpen(bool const bOpen)
+    {
+        bGhostDoorOpen = bOpen;
+    }
     bool TryGetNeighbor(FPacGridPosition const & Position,
                         EPacDirection            Direction,
                         FPacGridPosition &       OutNeighbor) const;
@@ -121,6 +134,11 @@ public:
     // Returns false for the pieces that have nothing plainer.
     static bool TryGetWallPieceFallback(EPacWallPiece   Piece,
                                         EPacWallPiece & OutFallback);
+    // Where the door piece goes: turned so that its South side faces the
+    // neighbouring house tile. False if Position is not a door tile.
+    bool TryGetDoorPlacement(FPacGridPosition const & Position,
+                             FPacWallPlacement &      OutPlacement) const;
+
 
     // False if Position is not a wall.
     bool TryGetWallPlacement(FPacGridPosition const & Position,
@@ -188,4 +206,6 @@ private:
 
     FIntPoint            Size = FIntPoint::ZeroValue;
     TArray<EPacTileType> Tiles;
+    bool                 bHasGhostDoor  = false;
+    bool                 bGhostDoorOpen = false;
 };

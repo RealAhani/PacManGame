@@ -85,6 +85,11 @@ void UPacGridMovementComponent::TickComponent(
     {
         RemainingDistance = MoveTowardTarget(RemainingDistance);
     }
+
+    // Every frame, so the door knows while this entity is in the doorway.
+    Maze->SetDoorwayOccupant(this,
+                             Maze->IsGhostDoorTile(CurrentGridPosition) ||
+                                 Maze->IsGhostDoorTile(TargetGridPosition));
 }
 
 // desired set the current input that user send

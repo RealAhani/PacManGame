@@ -34,7 +34,14 @@ public:
 
     // Set by the decision component: true while the ghost may walk on ghost
     // house tiles (inside / leaving / eaten and heading home).
-    void             SetCanEnterGhostHouse(bool bCanEnter);
+    void SetCanEnterGhostHouse(bool bCanEnter);
+    // bMayOpen: this ghost opens a closed door to pass. bForbidden: it may not
+    // go into the door tile even while it is open.
+    void SetDoorRules(bool bMayOpen, bool bForbidden)
+    {
+        bMayOpenDoor   = bMayOpen;
+        bDoorForbidden = bForbidden;
+    }
     FPacGridPosition GetCurrentGridPosition() const;
     EPacDirection    GetTravelDirection() const;
     // The tile being walked to (the current tile when standing still).
@@ -107,4 +114,6 @@ private:
     float SpeedMultiplier = 1.0f;
 
     bool bCanEnterGhostHouse = false;
+    bool bMayOpenDoor        = false;
+    bool bDoorForbidden      = false;
 };

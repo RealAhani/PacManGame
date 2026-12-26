@@ -30,7 +30,8 @@ bool UPacWallStyle::TryResolve(EPacWallPiece const    Piece,
         Current = Next;
     }
 
-    if (!DefaultPiece.Mesh.IsNull())
+    // A wall block in the doorway would look closed forever: no default here.
+    if (Piece != EPacWallPiece::Door && !DefaultPiece.Mesh.IsNull())
     {
         OutSetting = DefaultPiece;
         return true;

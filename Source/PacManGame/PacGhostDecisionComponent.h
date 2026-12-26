@@ -154,6 +154,10 @@ private:
     bool ChooseDirectionInHouse();
     // True if this ghost may walk on house tiles right now.
     bool CanEnterHouse() const;
+    // True if this ghost opens a closed door (leaving, or eyes going home).
+    bool MayOpenDoor() const;
+    // Passed to path finding: true if a closed door does not stop this ghost.
+    bool PlansThroughDoor() const;
     void UpdateHousePermission();
     bool IsDirectionWalkable(FPacGridPosition const & Position,
                              EPacDirection            Direction) const;

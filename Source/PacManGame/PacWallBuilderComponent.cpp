@@ -3,10 +3,13 @@
 #include "Grid/PacGrid.h"
 #include "Logging/PacManLog.h"
 #include "PacWallStyle.h"
+#include "PacMaze.h"
 
 #include "LevelLoadingUtils.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Curves/CurveFloat.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -14,8 +17,8 @@
 
 namespace
 {
-// Where one piece goes, relative to the maze: the tile centre, turned by the
-// piece's quarter turns, with the style's scale and offsets applied.
+// Where one piece goes, relative to the maze: the tile centre, turned by
+// the piece's quarter turns, with the style's scale and offsets applied.
 FTransform MakeWallTransform(FPacGridPosition const &     Position,
                              FPacWallPlacement const &    Placement,
                              FPacWallPieceSetting const & Setting,
@@ -47,7 +50,76 @@ FTransform MakeWallTransform(FPacGridPosition const &     Position,
 
 UPacWallBuilderComponent::UPacWallBuilderComponent()
 {
-    PrimaryComponentTick.bCanEverTick = false;
+    // Ticks only while a door is moving.
+    PrimaryComponentTick.bCanEverTick          = true;
+    PrimaryComponentTick.bStartWithTickEnabled = false;
+}
+
+void UPacWallBuilderComponent::BeginPlay()
+{
+    Super::BeginPlay();
+
+    if (APacMaze* const Maze = Cast<APacMaze>(GetOwner()))
+    {
+        Maze->OnGhostDoorStateChanged
+            .AddUniqueDynamic(this,
+                              &UPacWallBuilderComponent::HandleDoorStateChanged);
+    }
+}
+
+void UPacWallBuilderComponent::HandleDoorStateChanged(bool const bIsOpen)
+{
+    PlayDoorAnimation(bIsOpen);
+}
+
+void UPacWallBuilderComponent::PlayDoorAnimation(bool const bOpen)
+{
+    DoorTargetAlpha = bOpen ? 1.0f : 0.0f;
+    SetComponentTickEnabled(true);
+}
+
+void UPacWallBuilderComponent::TickComponent(
+    float const                  DeltaTime,
+    ELevelTick const             TickType,
+    FActorComponentTickFunction* ThisTickFunction)
+{
+    Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+    float const Duration = DoorTargetAlpha > DoorAlpha ? DoorOpenDuration
+                                                       : DoorCloseDuration;
+
+    // Moving the alpha (not restarting) lets a half open door turn back cleanly.
+    DoorAlpha = Duration > 0.0f
+                    ? FMath::FInterpConstantTo(DoorAlpha,
+                                               DoorTargetAlpha,
+                                               DeltaTime,
+                                               DoorPlayRate / Duration)
+                    : DoorTargetAlpha;
+
+    ApplyDoorPose();
+
+    if (DoorAlpha == DoorTargetAlpha)
+    {
+        SetComponentTickEnabled(false);
+    }
+}
+
+void UPacWallBuilderComponent::ApplyDoorPose()
+{
+    float const Value = DoorCurve != nullptr
+                            ? DoorCurve->GetFloatValue(DoorAlpha)
+                            : FMath::InterpEaseInOut(0.0f, 1.0f, DoorAlpha, 2.0f);
+
+    FQuat const Turn = (DoorOpenRotation * Value).Quaternion();
+
+    for (int32 Index = 0; Index < DoorHinges.Num(); ++Index)
+    {
+        if (IsValid(DoorHinges[Index]) && DoorClosedRotations.IsValidIndex(Index))
+        {
+            // Closed * Turn: the turn is around the hinge's own axes.
+            DoorHinges[Index]->SetRelativeRotation(DoorClosedRotations[Index] * Turn);
+        }
+    }
 }
 
 void UPacWallBuilderComponent::BuildWalls(FPacGrid const & Grid, float const TileSize)
@@ -75,6 +147,40 @@ void UPacWallBuilderComponent::BuildWalls(FPacGrid const & Grid, float const Til
         {
             FPacGridPosition const Position(X, Y);
             FPacWallPlacement      Placement;
+            if (Grid.TryGetDoorPlacement(Position, Placement))
+            {
+                FPacWallPieceSetting DoorSetting;
+
+                if (!Style->TryResolve(EPacWallPiece::Door, DoorSetting))
+                {
+                    UE_LOG(LogPacMan,
+                           Warning,
+                           TEXT("PAC: The wall style has no mesh for the Door "
+                                "piece."));
+                    continue;
+                }
+
+                FRotator const Turn(0.0f,
+                                    -90.0f * static_cast<float>(Placement.QuarterTurns),
+                                    0.0f);
+
+                FVector const TileCentre(static_cast<float>(X) * TileSize,
+                                         static_cast<float>(Y) * TileSize,
+                                         0.0f);
+
+                float const TileScale = TileSize /
+                                        FMath::Max(Style->ReferenceTileSize, 1.0f);
+
+                FVector const Hinge = TileCentre +
+                                      Turn.RotateVector(
+                                          Style->DoorHingeOffset * TileScale);
+
+                PendingDoors.Add(
+                    {DoorSetting.Mesh,
+                     FTransform(Turn, Hinge),
+                     MakeWallTransform(Position, Placement, DoorSetting, *Style, TileSize)});
+                continue;
+            }
 
             if (!Grid.TryGetWallPlacement(Position, bOutsideIsWall, Placement))
             {
@@ -107,7 +213,7 @@ void UPacWallBuilderComponent::BuildWalls(FPacGrid const & Grid, float const Til
                WallCount);
     }
 
-    if (PendingInstances.IsEmpty())
+    if (PendingInstances.IsEmpty() && PendingDoors.IsEmpty())
     {
         return;
     }
@@ -180,6 +286,11 @@ void UPacWallBuilderComponent::HandleMeshesLoaded()
 
     PendingInstances.Reset();
 
+    UWorld const* const DoorWorld = GetWorld();
+    SpawnDoors((DoorWorld != nullptr && !DoorWorld->IsGameWorld()) ? RF_Transient
+                                                                   : RF_NoFlags);
+
+
     UE_LOG(LogPacMan,
            Log,
            TEXT("PAC: Walls built: %d instances in %d mesh component(s)."),
@@ -187,11 +298,77 @@ void UPacWallBuilderComponent::HandleMeshesLoaded()
            WallComponents.Num());
 }
 
+void UPacWallBuilderComponent::SpawnDoors(EObjectFlags const Flags)
+{
+    AActor* const Owner = GetOwner();
+
+    for (FPendingDoor const & Door : PendingDoors)
+    {
+        UStaticMesh* const Mesh = LevelLoading::ResolveLoaded(Door.Mesh,
+                                                              TEXT("DoorMesh"));
+
+        if (Mesh == nullptr)
+        {
+            UE_LOG(LogPacMan,
+                   Error,
+                   TEXT("PAC: Door mesh '%s' could not be loaded."),
+                   *Door.Mesh.ToString());
+            continue;
+        }
+
+        USceneComponent* const Hinge = NewObject<USceneComponent>(Owner, NAME_None, Flags);
+        Hinge->SetupAttachment(this);
+        Hinge->SetRelativeTransform(Door.HingeTransform);
+        Hinge->RegisterComponent();
+
+        UStaticMeshComponent* const
+            DoorMesh = NewObject<UStaticMeshComponent>(Owner, NAME_None, Flags);
+        DoorMesh->SetStaticMesh(Mesh);
+        DoorMesh->SetCollisionEnabled(
+            ECollisionEnabled::NoCollision);  // movement uses the grid
+        DoorMesh->SetCastShadow(Style != nullptr && Style->bCastShadow);
+        DoorMesh->SetupAttachment(Hinge);
+        DoorMesh->SetRelativeTransform(
+            Door.MeshTransform.GetRelativeTransform(Door.HingeTransform));
+        DoorMesh->RegisterComponent();
+
+        DoorHinges.Add(Hinge);
+        DoorClosedRotations.Add(Door.HingeTransform.GetRotation());
+        DoorMeshes.Add(DoorMesh);
+    }
+
+    PendingDoors.Reset();
+    ApplyDoorPose();  // rebuilt doors keep the current open amount
+}
+
+
 void UPacWallBuilderComponent::ClearWalls()
 {
     // Dropping the handle cancels a load that is still running.
     // LoadHandle.Reset();
     PendingInstances.Reset();
+
+    PendingDoors.Reset();
+    DoorClosedRotations.Reset();
+
+    for (UStaticMeshComponent* DoorMesh : DoorMeshes)
+    {
+        if (IsValid(DoorMesh))
+        {
+            DoorMesh->DestroyComponent();
+        }
+    }
+
+    for (USceneComponent* Hinge : DoorHinges)
+    {
+        if (IsValid(Hinge))
+        {
+            Hinge->DestroyComponent();
+        }
+    }
+
+    DoorMeshes.Reset();
+    DoorHinges.Reset();
 
     for (UInstancedStaticMeshComponent* Instances : WallComponents)
     {

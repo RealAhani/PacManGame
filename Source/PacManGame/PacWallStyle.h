@@ -74,6 +74,13 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Walls")
     FPacWallPieceSetting DefaultPiece;
 
+    // The point the door swings around, from the door tile's centre, in the
+    // door's base orientation (turns with the door). For a flap that lifts from
+    // the top of the doorway use a positive Z.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Walls|Door")
+    FVector DoorHingeOffset = FVector::ZeroVector;
+
+
     // Multiplied into every piece's Scale.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Walls")
     FVector GlobalScale = FVector::OneVector;
