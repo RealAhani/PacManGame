@@ -4,6 +4,8 @@
 #include "PacGridMovementComponent.h"
 #include "Logging/PacManLog.h"
 #include "PacMaze.h"
+
+#include "Engine/Engine.h"
 // clang-format on
 
 UPacGridMovementComponent::UPacGridMovementComponent()
@@ -20,6 +22,7 @@ void UPacGridMovementComponent::ReStartMovementComponent()
     CurrentRotation  = FRotator::ZeroRotator;
     InputQueue.Reset();
     bCrossingTunnel = false;
+    ResetSpeedModifiers();
     if (IsValid(Maze))
     {
         TargetGridPosition = CurrentGridPosition = Maze->GetPlayerStart();
@@ -65,6 +68,7 @@ void UPacGridMovementComponent::TickComponent(
 {
 
     Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+    ShowSpeedDebug();
 
     // Not initialised yet (InitializeMaze() has not run). That is a normal
     // state for the first frames, so stay silent instead of spamming per tick.
@@ -77,7 +81,8 @@ void UPacGridMovementComponent::TickComponent(
     // distance left over, start the next tile right away instead of dropping
     // the leftover and waiting for the next frame (that caused a speed hitch
     // at every tile).
-    float RemainingDistance = MovementSpeed * DeltaTime;
+    MovementClock += DeltaTime;
+    float RemainingDistance = GetCurrentSpeed() * DeltaTime;
 
     // Blocked or no input: stand still, drop the budget.
     if (RemainingDistance > KINDA_SMALL_NUMBER &&
@@ -110,6 +115,8 @@ void UPacGridMovementComponent::SetDesiredDirection(EPacDirection const Directio
     }
 
     InputQueue.Add(Direction);
+    // The controller does not resubmit a held direction, so this is the press.
+    InputPressTime[static_cast<uint8>(Direction)] = MovementClock;
 
     UE_LOG(LogPacMan,
            Verbose,
@@ -153,6 +160,8 @@ bool UPacGridMovementComponent::TryStartMovement()
                                          RequestedNextPosition) &&
             Maze->IsWalkable(RequestedNextPosition))
         {
+            RegisterTurn(CurrentDirection, RequestedDirection);
+
 
             // Requested direction is available.
             CurrentDirection   = RequestedDirection;
@@ -267,6 +276,26 @@ float UPacGridMovementComponent::MoveTowardTarget(float const MaxDistance)
         UpdatedComponent->SetWorldLocation(GoalWorldPosition);
 
         CurrentGridPosition = TargetGridPosition;
+
+        // One more tile done: count the modifiers down.
+        PelletSlowTilesLeft = FMath::Max(PelletSlowTilesLeft - 1, 0);
+        TurnBoostTilesLeft  = FMath::Max(TurnBoostTilesLeft - 1, 0);
+
+        if (TurnBoostTilesLeft == 0)
+        {
+            TurnBoostStacks = 0;
+        }
+
+        // Checked before the broadcast: the pellet manager empties the tile
+        // there and reports a pellet back through NotifyPelletEaten().
+        EPacTileType const Tile = Maze->GetTile(CurrentGridPosition);
+
+        if (bEmptyTileEndsPelletSlow && Tile != EPacTileType::Pellet &&
+            Tile != EPacTileType::PowerPellet)
+        {
+            PelletSlowTilesLeft = 0;
+        }
+
         OnGridPositionChanged.Broadcast(CurrentGridPosition);
 
         return LeftOver;
@@ -277,6 +306,103 @@ float UPacGridMovementComponent::MoveTowardTarget(float const MaxDistance)
     MoveUpdatedComponent(MovementDelta, UpdatedComponent->GetComponentQuat(), false);
     return 0.0f;
 }
+
+void UPacGridMovementComponent::NotifyPelletEaten()
+{
+    PelletSlowTilesLeft = PelletSlowTiles;
+}
+
+void UPacGridMovementComponent::RegisterTurn(EPacDirection const From,
+                                             EPacDirection const To)
+{
+    auto const IsVertical = [](EPacDirection const Direction)
+    {
+        return Direction == EPacDirection::Up || Direction == EPacDirection::Down;
+    };
+
+    // Only a change of axis is a 90 degree turn: not starting from rest and
+    // not turning back.
+    if (From == EPacDirection::None || IsVertical(From) == IsVertical(To))
+    {
+        return;
+    }
+
+    double const PressTime = InputPressTime[static_cast<uint8>(To)];
+
+    bool const bChained = TurnBoostStacks > 0 &&
+                          PressTime - LastTurnPressTime <= TurnComboWindow;
+
+    TurnBoostStacks    = FMath::Min(bChained ? TurnBoostStacks + 1 : 1,
+                                    MaxTurnBoostStacks);
+    TurnBoostTilesLeft = TurnBoostTiles;
+    LastTurnPressTime  = PressTime;
+
+    if (TurnBoostTilesLeft == 0)
+    {
+        TurnBoostStacks = 0;
+    }
+}
+
+float UPacGridMovementComponent::GetCurrentSpeed() const
+{
+    float Speed = MovementSpeed;
+
+    if (TurnBoostStacks > 0)
+    {
+        float const Boosted = MovementSpeed *
+                              FMath::Pow(1.0f + TurnBoostPercent / 100.0f,
+                                         static_cast<float>(TurnBoostStacks));
+
+        // A cap set below the base speed must not slow Pac-Man down.
+        Speed = FMath::Min(Boosted, FMath::Max(MaxBoostedSpeed, MovementSpeed));
+    }
+
+    if (PelletSlowTilesLeft > 0)
+    {
+        Speed *= 1.0f - PelletSlowPercent / 100.0f;
+    }
+
+    return Speed;
+}
+
+void UPacGridMovementComponent::ResetSpeedModifiers()
+{
+    PelletSlowTilesLeft = 0;
+    TurnBoostStacks     = 0;
+    TurnBoostTilesLeft  = 0;
+}
+
+void UPacGridMovementComponent::ShowSpeedDebug() const
+{
+    if (!bShowSpeedDebug || GEngine == nullptr)
+    {
+        return;
+    }
+
+    bool const bStanding = !bMovementEnabled || bMovementBlocked ||
+                           CurrentDirection == EPacDirection::None;
+
+    FString const Text = FString::Printf(TEXT("Pac speed: %.1f (base %.1f, max "
+                                              "%.1f)%s\n"
+                                              "corner boost: x%d of %d, %d "
+                                              "tiles left   pellet slow: %d "
+                                              "tiles"),
+                                         bStanding ? 0.0f : GetCurrentSpeed(),
+                                         MovementSpeed,
+                                         MaxBoostedSpeed,
+                                         bStanding ? TEXT(" [standing]") : TEXT(""),
+                                         TurnBoostStacks,
+                                         MaxTurnBoostStacks,
+                                         TurnBoostTilesLeft,
+                                         PelletSlowTilesLeft);
+
+    // A fixed key replaces the message each frame instead of stacking them.
+    GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()),
+                                     0.0f,
+                                     FColor::Yellow,
+                                     Text);
+}
+
 
 void UPacGridMovementComponent::InitializeMaze(APacMaze* InMaze)
 {
@@ -298,6 +424,7 @@ void UPacGridMovementComponent::InitializeMaze(APacMaze* InMaze)
     Maze->SetTile(CurrentGridPosition, EPacTileType::Empty);
     TargetGridPosition = CurrentGridPosition;
     bCrossingTunnel    = false;
+    ResetSpeedModifiers();
 
     InputQueue.Reset();
     CurrentDirection = EPacDirection::None;

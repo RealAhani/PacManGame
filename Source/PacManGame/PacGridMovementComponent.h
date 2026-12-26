@@ -30,6 +30,13 @@ public:
     EPacDirection    GetCurrentDirection() const;
     bool             GetMovementBlocked() const;
 
+    // A pellet was eaten: slow down for the next PelletSlowTiles tiles.
+    void NotifyPelletEaten();
+    // Speed with all modifiers applied (ignores standing still).
+    UFUNCTION(BlueprintPure, Category = "Grid Movement|Speed")
+    float GetCurrentSpeed() const;
+
+
     void InitializeMaze(APacMaze* InMaze);
     // Freezes / unfreezes movement (death pause, level complete, game over).
     void SetMovementEnabled(bool bEnabled);
@@ -61,6 +68,11 @@ private:
     // rotate the updated component toward the movement direction
     void RotateTowardMovement();
 
+    // A requested turn was just taken: add to the corner boost if it was one.
+    void RegisterTurn(EPacDirection From, EPacDirection To);
+    void ResetSpeedModifiers();
+    void ShowSpeedDebug() const;
+
     // True while the current move is a tunnel step and Pac-Man / the ghost has
     // not yet left the map on its way to the other side.
     bool bCrossingTunnel = false;
@@ -87,6 +99,82 @@ private:
 
     UPROPERTY(EditDefaultsOnly, Category = "Grid Movement", meta = (ClampMin = "0.0"))
     float MovementSpeed = 300.0f;
+
+    // -------------------- pellet slow-down --------------------
+    // Percent of speed lost after eating a pellet. 1 = 1%.
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Grid Movement|Speed|Pellet",
+              meta = (ClampMin = "0", ClampMax = "90", AllowPrivateAccess = "true"))
+    float PelletSlowPercent = 1.0f;
+
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Grid Movement|Speed|Pellet",
+              meta     = (ClampMin = "0", AllowPrivateAccess = "true"))
+    int32 PelletSlowTiles = 1;
+
+    // On: reaching a tile without a pellet ends the slow-down at once.
+    // Off: the slow-down always lasts PelletSlowTiles.
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Grid Movement|Speed|Pellet",
+              meta     = (AllowPrivateAccess = "true"))
+    bool bEmptyTileEndsPelletSlow = true;
+
+    // -------------------- corner boost --------------------
+    // Percent gained per stack, compounding: 10 gives x1.1, x1.21, x1.331...
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Grid Movement|Speed|Corner Boost",
+              meta     = (ClampMin = "0", AllowPrivateAccess = "true"))
+    float TurnBoostPercent = 10.0f;
+
+    // Tiles the boost lasts after the latest 90 degree turn.
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Grid Movement|Speed|Corner Boost",
+              meta     = (ClampMin = "0", AllowPrivateAccess = "true"))
+    int32 TurnBoostTiles = 5;
+
+    // To stack, the next turn's input must come within this many seconds of
+    // the previous turn's input.
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Grid Movement|Speed|Corner Boost",
+              meta     = (ClampMin = "0", AllowPrivateAccess = "true"))
+    float TurnComboWindow = 0.5f;
+
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Grid Movement|Speed|Corner Boost",
+              meta     = (ClampMin = "0", AllowPrivateAccess = "true"))
+    int32 MaxTurnBoostStacks = 5;
+
+    // The boost never takes the speed above this (units per second).
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Grid Movement|Speed|Corner Boost",
+              meta     = (ClampMin = "0", AllowPrivateAccess = "true"))
+    float MaxBoostedSpeed = 450.0f;
+
+    // Prints the speed and its modifiers on screen.
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Grid Movement|Debug",
+              meta     = (AllowPrivateAccess = "true"))
+    bool bShowSpeedDebug = false;
+
+    int32 PelletSlowTilesLeft = 0;
+    int32 TurnBoostStacks     = 0;
+    int32 TurnBoostTilesLeft  = 0;
+
+    // Seconds of enabled movement, so death and ready pauses do not count.
+    double MovementClock = 0.0;
+    // When each direction was last pressed, indexed by EPacDirection.
+    double InputPressTime[5] = {};
+    double LastTurnPressTime = 0.0;
+
 
     UPROPERTY(VisibleAnywhere,
               BlueprintReadOnly,

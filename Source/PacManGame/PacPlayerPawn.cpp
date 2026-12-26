@@ -323,6 +323,8 @@ void APacPlayerPawn::PowerUpEnd()
 void APacPlayerPawn::EatenPellet(int32 score)
 {
     UE_LOG(LogPacMan, Warning, TEXT("[APacPlayerPawn:EatenPellet] called."));
+    check(GridMovementComponent);
+    GridMovementComponent->NotifyPelletEaten();
     PlayCachedSound(EatPelletSoundLoaded);
 }
 void APacPlayerPawn::EatenGhost(int32 score)
