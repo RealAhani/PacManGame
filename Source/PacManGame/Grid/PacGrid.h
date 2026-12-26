@@ -46,7 +46,7 @@ public:
     // -------------------- building --------------------
 
     // Parses a text layout. '#' wall, '.' pellet, 'o' power pellet, '-' empty,
-    // 'H' ghost house (inside floor, no pellets).
+    // 'H' ghost house (inside floor, no pellets), 'T' tunnel (no pellets).
     // Line endings may be \n or \r\n, trailing blank lines are ignored.
     // On failure returns false, leaves OutGrid empty and fills OutError.
     static bool TryParse(FString const & Layout,
@@ -69,6 +69,7 @@ public:
     bool IsWalkable(FPacGridPosition const & Position,
                     bool                     bAllowGhostHouse = false) const;
     bool IsGhostHouse(FPacGridPosition const & Position) const;
+    bool IsTunnel(FPacGridPosition const & Position) const;
     bool TryGetNeighbor(FPacGridPosition const & Position,
                         EPacDirection            Direction,
                         FPacGridPosition &       OutNeighbor) const;

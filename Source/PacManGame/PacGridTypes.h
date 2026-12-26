@@ -24,7 +24,9 @@ enum class EPacTileType : uint8
     PowerPellet,
     // Inside the ghost house. Only ghosts that are leaving it, waiting in it,
     // or returning to it after being eaten may walk here. Never Pac-Man.
-    GhostHouse
+    GhostHouse,
+    // Open floor inside the side tunnel, without pellets. Ghosts are slower here.
+    Tunnel
 };
 
 // The wall mesh pieces. Every wall tile looks at its 8 neighbours and becomes

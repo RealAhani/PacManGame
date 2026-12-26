@@ -740,6 +740,13 @@ void APacGhostManager::DrawDebugModes() const
                                     Decision->GetLockdownTimeLeft());
         }
 
+        UPacGhostMovementComponent const* Movement = Ghost->GetGhostMovementComponent();
+        if (Movement != nullptr && Movement->IsInTunnel())
+        {
+            Text += TEXT(" [tunnel]");
+        }
+
+
         FColor Color = FColor::White;
         switch (Mode)
         {

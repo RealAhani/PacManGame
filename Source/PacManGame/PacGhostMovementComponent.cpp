@@ -41,7 +41,9 @@ void UPacGhostMovementComponent::TickComponent(
     // Spend this frame's whole movement budget, carrying leftover distance
     // into the next tile. A ghost that arrives and decides a new direction
     // (via OnGridPositionChanged) starts moving in the same frame.
-    float RemainingDistance = MovementSpeed * SpeedMultiplier * DeltaTime;
+    float const TunnelFactor = IsInTunnel() ? TunnelSpeedMultiplier : 1.0f;
+    float RemainingDistance  = MovementSpeed * SpeedMultiplier * TunnelFactor *
+                               DeltaTime;
 
     // Safety cap so a huge DeltaTime (hitch, breakpoint) cannot loop for long.
     if (RemainingDistance > KINDA_SMALL_NUMBER &&
@@ -51,6 +53,29 @@ void UPacGhostMovementComponent::TickComponent(
         RemainingDistance = MoveTowardTarget(RemainingDistance);
     }
 }
+
+bool UPacGhostMovementComponent::IsInTunnel() const
+{
+    if (Maze == nullptr || UpdatedComponent == nullptr)
+    {
+        return false;
+    }
+
+    // Between two tiles, the nearer one counts, so the speed changes right at
+    // the tunnel mouth.
+    FVector const Location = UpdatedComponent->GetComponentLocation();
+
+    bool const bNearerToCurrent = FVector::DistSquared2D(Location,
+                                                         Maze->GridToWorld(
+                                                             CurrentGridPosition)) <=
+                                  FVector::DistSquared2D(Location,
+                                                         Maze->GridToWorld(
+                                                             TargetGridPosition));
+
+    return Maze->IsTunnelTile(
+        bNearerToCurrent ? CurrentGridPosition : TargetGridPosition);
+}
+
 
 void UPacGhostMovementComponent::SetDirection(EPacDirection const Direction)
 {

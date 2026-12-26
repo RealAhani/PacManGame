@@ -38,6 +38,9 @@ bool TryParseTileCharacter(TCHAR const Character, EPacTileType & OutTile)
         case TEXT('H'):
             OutTile = EPacTileType::GhostHouse;
             return true;
+        case TEXT('T'):
+            OutTile = EPacTileType::Tunnel;
+            return true;
 
         default:
             return false;
@@ -183,6 +186,13 @@ bool FPacGrid::IsGhostHouse(FPacGridPosition const & Position) const
     return IsValidPosition(Position) &&
            Tiles[GetIndex(Position)] == EPacTileType::GhostHouse;
 }
+
+bool FPacGrid::IsTunnel(FPacGridPosition const & Position) const
+{
+    return IsValidPosition(Position) &&
+           Tiles[GetIndex(Position)] == EPacTileType::Tunnel;
+}
+
 
 bool FPacGrid::IsWrapStep(FPacGridPosition const & From, FPacGridPosition const & To)
 {

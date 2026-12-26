@@ -50,6 +50,7 @@ public:
     bool    IsWalkable(FPacGridPosition const & Position,
                        bool                     bAllowGhostHouse = false) const;
     bool    IsGhostHouseTile(FPacGridPosition const & Position) const;
+    bool    IsTunnelTile(FPacGridPosition const & Position) const;
     FVector GridToWorld(FPacGridPosition const & Position) const;
     // Also accepts positions outside the grid (the tile just beyond a tunnel).
     FVector GridToWorldUnchecked(FPacGridPosition const & Position) const;

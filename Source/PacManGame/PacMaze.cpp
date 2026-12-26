@@ -356,6 +356,17 @@ void APacMaze::DrawDebugMaze() const
                              0,
                              1.0f);
             }
+            else if (Tile == EPacTileType::Tunnel)
+            {
+                DrawDebugBox(GetWorld(),
+                             WorldPosition,
+                             BoxExtent * 0.5,
+                             FColor::Yellow,
+                             true,
+                             -1.0f,
+                             0,
+                             1.0f);
+            }
             else if (Tile == EPacTileType::Pellet)
             {
                 // DrawDebugPoint(GetWorld(), WorldPosition, 10.0f, FColor::Yellow, true, -1.0f);
@@ -400,6 +411,12 @@ bool APacMaze::IsGhostHouseTile(FPacGridPosition const & Position) const
 {
     return Grid.IsGhostHouse(Position);
 }
+
+bool APacMaze::IsTunnelTile(FPacGridPosition const & Position) const
+{
+    return Grid.IsTunnel(Position);
+}
+
 
 FVector APacMaze::GridToWorld(FPacGridPosition const & Position) const
 {

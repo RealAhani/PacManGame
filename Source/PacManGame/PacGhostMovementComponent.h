@@ -42,6 +42,8 @@ public:
     {
         return TargetGridPosition;
     }
+    // True while the tile nearest to the ghost is a tunnel ('T') tile.
+    bool IsInTunnel() const;
     bool IsMoving() const
     {
         return CurrentGridPosition != TargetGridPosition;
@@ -94,6 +96,11 @@ private:
 
     UPROPERTY(EditDefaultsOnly, Category = "Grid Movement", meta = (ClampMin = "0.0"))
     float MovementSpeed = 250.0f;
+
+    // Applied on top of the mode's speed while in a tunnel. 0.5 = half speed.
+    UPROPERTY(EditDefaultsOnly, Category = "Grid Movement", meta = (ClampMin = "0.1"))
+    float TunnelSpeedMultiplier = 0.5f;
+
 
     bool bMovementEnabled = true;
 
