@@ -178,7 +178,8 @@ void APacPelletManager::HandlePlayerGridPositionChanged(FPacGridPosition const &
         return;
     }
 
-    Instances->RemoveInstance(PelletData.InstanceIndex);
+    // Instances->RemoveInstance(PelletData.InstanceIndex);
+    HideInstance(PelletData.InstanceIndex, Instances);
 
     Pellets.Remove(Position);
 
@@ -189,16 +190,16 @@ void APacPelletManager::HandlePlayerGridPositionChanged(FPacGridPosition const &
 
     // Removing an ISM instance can shift the indices of later instances.
     // Update the stored indices for the affected pellet type.
-    for (TPair<FPacGridPosition, FPacPelletData> & Pair : Pellets)
-    {
-        FPacPelletData & OtherPellet = Pair.Value;
+    //for (TPair<FPacGridPosition, FPacPelletData> & Pair : Pellets)
+    //{
+    //    FPacPelletData & OtherPellet = Pair.Value;
 
-        if (OtherPellet.bIsPowerPellet == PelletData.bIsPowerPellet &&
-            OtherPellet.InstanceIndex > PelletData.InstanceIndex)
-        {
-            --OtherPellet.InstanceIndex;
-        }
-    }
+    //    if (OtherPellet.bIsPowerPellet == PelletData.bIsPowerPellet &&
+    //        OtherPellet.InstanceIndex > PelletData.InstanceIndex)
+    //    {
+    //        --OtherPellet.InstanceIndex;
+    //    }
+    //}
 
     OnPelletConsumed.Broadcast(PelletData.ScoreValue);
 
@@ -228,4 +229,22 @@ void APacPelletManager::BindToPlayerMovement(UPacGridMovementComponent* Movement
 
     MovementComponent->OnGridPositionChanged
         .AddUObject(this, &APacPelletManager::HandlePlayerGridPositionChanged);
+}
+
+void APacPelletManager::HideInstance(int32 InstanceIndex,
+                                     UInstancedStaticMeshComponent* MyISM)
+{
+    FTransform InstanceTransform;
+
+    // Returns false if the index is invalid
+    if (MyISM->GetInstanceTransform(InstanceIndex, InstanceTransform, /*bWorldSpace=*/true))
+    {
+        InstanceTransform.SetScale3D(FVector::ZeroVector);
+
+        MyISM->UpdateInstanceTransform(InstanceIndex,
+                                       InstanceTransform,
+                                       /*bWorldSpace=*/true,
+                                       /*bMarkRenderStateDirty=*/true,
+                                       /*bTeleport=*/true);
+    }
 }

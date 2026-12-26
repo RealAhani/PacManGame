@@ -12,7 +12,7 @@ class UPacGridMovementComponent;
 class UInstancedStaticMeshComponent;
 
 // -------------------- Delegate(Fptr,event) --------------------
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPelletConsumed, int32,PelletScore);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPelletConsumed, int32, PelletScore);
 DECLARE_MULTICAST_DELEGATE(FOnAllPelletsConsumed);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPowerPelletConsumed);
 
@@ -61,6 +61,7 @@ private:
     // -------------------- functions --------------------
     void SpawnPellets();
     void HandlePlayerGridPositionChanged(FPacGridPosition const & Position);
+    void HideInstance(int32 InstanceIndex, UInstancedStaticMeshComponent* MyISM);
 
     // -------------------- properties --------------------
 
