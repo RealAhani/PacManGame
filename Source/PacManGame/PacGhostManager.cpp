@@ -59,6 +59,7 @@ void APacGhostManager::Tick(float const DeltaSeconds)
     }
 
     ReviveArrivedGhosts();
+    TickLockdowns(DeltaSeconds);
     TickReleases(DeltaSeconds);
 
     if (FrightenedTimeLeft > 0.0f)
@@ -210,7 +211,10 @@ void APacGhostManager::SpawnGhosts()
         }
 
         DecisionComponent->SetScatterTarget(ScatterTarget);
-        DecisionComponent->SetHomePosition(StartPosition);
+        DecisionComponent->SetHomePosition(FindHouseTile(StartPosition));
+        DecisionComponent->OnHomeArrived
+            .AddUObject(this, &APacGhostManager::HandleGhostHomeArrived);
+
 
         if (bUseStateTree)
         {
@@ -372,25 +376,13 @@ void APacGhostManager::EndFrightened()
     FrightenedTimeLeft = 0.0f;
     GhostsEatenInChain = 0;
 
-    int32 Index = 0;
     for (APacGhostPawn* Ghost : Ghosts)
     {
         UPacGhostDecisionComponent* Decision = IsValid(Ghost)
                                                    ? Ghost->GetGhostDecisionComponent()
                                                    : nullptr;
-        if (Decision != nullptr &&
-            Decision->GetBehaviorMode() == EPacGhostBehaviorMode::Eaten)
-        {
-            // Back in the house: it comes straight out again. Do this before
-            // the mode changes, so the ghost already has a way out.
-            if (Maze->IsGhostHouseTile(GhostStartPositions[Index]))
-            {
-                // Back to whatever round the schedule / StateTree is in now.
-                Decision->StartLeavingHouse();
-                Decision->ReleaseOverride();
-            }
-        }
-
+        // Eaten ghosts are left alone: they still have to get home and serve
+        // their lockdown.
         if (Decision != nullptr &&
             Decision->GetBehaviorMode() == EPacGhostBehaviorMode::Frightened)
         {
@@ -398,14 +390,19 @@ void APacGhostManager::EndFrightened()
             // Back to whatever round the schedule / StateTree is in now.
             Decision->ReleaseOverride();
         }
-        Index++;
     }
     SetStateTreesPaused(false);
 }
 
-// An eaten ghost that got back to its start tile comes back to life.
+// Only for mazes without a ghost house: an eaten ghost that got back to its
+// start tile comes back to life. With a house, OnHomeArrived handles it.
 void APacGhostManager::ReviveArrivedGhosts()
 {
+    if (Maze->GetGrid().CountTiles(EPacTileType::GhostHouse) > 0)
+    {
+        return;
+    }
+
     for (int32 Index = 0; Index < Ghosts.Num(); ++Index)
     {
         APacGhostPawn* Ghost = Ghosts[Index];
@@ -423,19 +420,85 @@ void APacGhostManager::ReviveArrivedGhosts()
             Ghost->GetGhostMovementComponent()->GetCurrentGridPosition() ==
                 GhostStartPositions[Index])
         {
+            Decision->ReleaseOverride();
+        }
+    }
+}
 
-            // Still frightened globally? Come back frightened, else normal.
-            if (FrightenedTimeLeft > 0.0f)
+// ---------------------------------------------------------------------------
+// Eaten ghosts: home and lockdown
+// ---------------------------------------------------------------------------
+
+void APacGhostManager::HandleGhostHomeArrived(UPacGhostDecisionComponent* Decision)
+{
+    if (IsValid(Decision) &&
+        Decision->GetBehaviorMode() == EPacGhostBehaviorMode::Eaten)
+    {
+        Decision->StartLockdown(EatenLockdownSeconds, LockdownSpeedMultiplier);
+    }
+}
+
+void APacGhostManager::TickLockdowns(float const DeltaSeconds)
+{
+    for (APacGhostPawn* Ghost : Ghosts)
+    {
+        UPacGhostDecisionComponent* Decision = IsValid(Ghost)
+                                                   ? Ghost->GetGhostDecisionComponent()
+                                                   : nullptr;
+
+        if (Decision == nullptr || !Decision->TickLockdown(DeltaSeconds))
+        {
+            continue;
+        }
+
+        // Open the way out before the mode changes, or the ghost would be
+        // inside a closed house.
+        Decision->StartLeavingHouse();
+
+        // Join the others: Frightened if a power pellet is active (it then
+        // waits inside until that ends), else the current Scatter / Chase
+        // round.
+        if (FrightenedTimeLeft > 0.0f)
+        {
+            Decision->SetBehaviorMode(EPacGhostBehaviorMode::Frightened);
+        }
+        else
+        {
+            Decision->ReleaseOverride();
+        }
+    }
+}
+
+// The start tile if it is in the house, else the house tile nearest the door.
+FPacGridPosition APacGhostManager::FindHouseTile(FPacGridPosition const & StartPosition) const
+{
+    if (Maze->IsGhostHouseTile(StartPosition))
+    {
+        return StartPosition;
+    }
+
+    FPacGridPosition const Exit = Maze->GetGhostHouseExit();
+    FIntPoint const        Size = Maze->GetGridSize();
+
+    FPacGridPosition Best         = StartPosition;  // kept if there is no house
+    int32            BestDistance = MAX_int32;
+
+    for (int32 Y = 0; Y < Size.Y; ++Y)
+    {
+        for (int32 X = 0; X < Size.X; ++X)
+        {
+            FPacGridPosition const Tile(X, Y);
+            int32 const Distance = FMath::Abs(X - Exit.X) + FMath::Abs(Y - Exit.Y);
+
+            if (Distance < BestDistance && Maze->IsGhostHouseTile(Tile))
             {
-                Decision->SetBehaviorMode(EPacGhostBehaviorMode::Eaten);
-                Decision->SetInHouse();
-            }
-            else
-            {
-                Decision->ReleaseOverride();
+                Best         = Tile;
+                BestDistance = Distance;
             }
         }
     }
+
+    return Best;
 }
 // ---------------------------------------------------------------------------
 // Contact, enable, reset
@@ -670,6 +733,11 @@ void APacGhostManager::DrawDebugModes() const
         else if (Decision->GetHouseState() == EPacGhostHouseState::Leaving)
         {
             Text += TEXT(" [leaving]");
+        }
+        else if (Decision->GetHouseState() == EPacGhostHouseState::LockedDown)
+        {
+            Text += FString::Printf(TEXT(" [locked %.1f]"),
+                                    Decision->GetLockdownTimeLeft());
         }
 
         FColor Color = FColor::White;

@@ -11,6 +11,7 @@
 class APacMaze;
 class UPacGhostMovementComponent;
 class UPacGridMovementComponent;
+class UPacGhostDecisionComponent;
 
 
 // Where the ghost is relative to the ghost house. Independent of the behaviour
@@ -18,9 +19,10 @@ class UPacGridMovementComponent;
 UENUM(BlueprintType)
 enum class EPacGhostHouseState : uint8
 {
-    Outside,  // on the streets; the house door is closed to it
-    InHouse,  // waiting inside, bobbing up and down
-    Leaving   // walking to the house exit
+    Outside,    // on the streets; the house door is closed to it
+    InHouse,    // waiting inside, bobbing up and down
+    Leaving,    // walking to the house exit
+    LockedDown  // was eaten: wandering inside until its own timer runs out
 };
 
 // Fired when a new Scatter round is requested (the start of a wave).
@@ -31,6 +33,9 @@ DECLARE_MULTICAST_DELEGATE(FOnScatterRoundStarted);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FPacGhostModeChanged,
                                             EPacGhostBehaviorMode,
                                             NewMode);
+// Fired when a ghost steps from the streets into the ghost house. The parameter
+// is the decision component of the ghost that arrived.
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnGhostHomeArrived, UPacGhostDecisionComponent*);
 
 
 UCLASS(ClassGroup = (PacMan), meta = (BlueprintSpawnableComponent))
@@ -73,9 +78,16 @@ public:
         return HouseState == EPacGhostHouseState::InHouse;
     }
 
-    void SetInHouse()
+    // Locks an eaten ghost in the house. It stays Eaten and wanders until the
+    // time is up. Not affected by the Frightened timer or by wave releases.
+    void StartLockdown(float Seconds, float SpeedMultiplier);
+    // Counts the lockdown down. True once it has run out; the caller then lets
+    // the ghost out.
+    bool TickLockdown(float DeltaSeconds);
+
+    float GetLockdownTimeLeft() const
     {
-        HouseState = EPacGhostHouseState::InHouse;
+        return LockdownTimeLeft;
     }
 
     EPacGhostHouseState GetHouseState() const
@@ -84,6 +96,7 @@ public:
     }
 
     // Walk to the exit and go out. The door closes behind the ghost.
+    // A Frightened ghost stays in and leaves once it is no longer Frightened.
     void StartLeavingHouse();
 
     // Forget which Scatter/Chase request came last, so the next Scatter request
@@ -104,6 +117,7 @@ public:
 
 
     FOnScatterRoundStarted OnScatterRoundStarted;
+    FOnGhostHomeArrived    OnHomeArrived;
 
 
     UPROPERTY(VisibleAnywhere, BlueprintAssignable, Category = "Ghost AI")
@@ -126,7 +140,10 @@ public:
 
 private:
 
-    void HandleGridPositionChanged([[maybe_unused]] FPacGridPosition const & Position);
+    void HandleGridPositionChanged(FPacGridPosition const & Position);
+    // True only on the step that takes the ghost from outside onto a house
+    // ('H') tile. Broadcasts OnHomeArrived when it does.
+    bool TryArriveHome(FPacGridPosition const & Position);
     void ChooseDirection();
     void ApplyMode(EPacGhostBehaviorMode NewMode);
     bool ChooseDirectionTowardTarget(FPacGridPosition const & TargetPosition);
@@ -186,5 +203,10 @@ private:
     FPacGridPosition      HouseExitPosition;
     bool                  bHasHomePosition            = false;
     bool                  bAllowReverseOnNextDecision = false;
-    int32                 StartWave                   = 1;
+    // Whether the last tile reached was a house tile (to detect entering).
+    bool  bWasOnHouseTile  = false;
+    float LockdownTimeLeft = 0.0f;
+    // Released while Frightened: leave as soon as that ends.
+    bool  bExitPending = false;
+    int32 StartWave    = 1;
 };

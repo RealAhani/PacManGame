@@ -190,7 +190,7 @@ void APacPelletManager::HandlePlayerGridPositionChanged(FPacGridPosition const &
 
     // Removing an ISM instance can shift the indices of later instances.
     // Update the stored indices for the affected pellet type.
-    //for (TPair<FPacGridPosition, FPacPelletData> & Pair : Pellets)
+    // for (TPair<FPacGridPosition, FPacPelletData> & Pair : Pellets)
     //{
     //    FPacPelletData & OtherPellet = Pair.Value;
 

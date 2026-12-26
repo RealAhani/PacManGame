@@ -37,7 +37,12 @@ public:
     void             SetCanEnterGhostHouse(bool bCanEnter);
     FPacGridPosition GetCurrentGridPosition() const;
     EPacDirection    GetTravelDirection() const;
-    bool             IsMoving() const
+    // The tile being walked to (the current tile when standing still).
+    FPacGridPosition GetTargetGridPosition() const
+    {
+        return TargetGridPosition;
+    }
+    bool IsMoving() const
     {
         return CurrentGridPosition != TargetGridPosition;
     }

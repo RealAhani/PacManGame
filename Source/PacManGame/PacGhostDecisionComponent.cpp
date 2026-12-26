@@ -51,6 +51,10 @@ void UPacGhostDecisionComponent::Initialize(APacMaze* InMaze,
 
     UpdateHousePermission();
 
+    // A ghost that starts in the house has not "arrived" there.
+    bWasOnHouseTile = Maze->IsGhostHouseTile(
+        MovementComponent->GetCurrentGridPosition());
+
     ChooseDirection();
 }
 
@@ -60,13 +64,25 @@ void UPacGhostDecisionComponent::ConfigureHouse(bool const bStartInHouse,
     HouseState        = bStartInHouse ? EPacGhostHouseState::InHouse
                                       : EPacGhostHouseState::Outside;
     HouseExitPosition = ExitPosition;
+    LockdownTimeLeft  = 0.0f;
+    bExitPending      = false;
 
     UpdateHousePermission();
 }
 
 void UPacGhostDecisionComponent::StartLeavingHouse()
 {
-    HouseState = EPacGhostHouseState::Leaving;
+    // The door is shut to Frightened ghosts, going out as well as coming in.
+    if (BehaviorMode == EPacGhostBehaviorMode::Frightened)
+    {
+        HouseState   = EPacGhostHouseState::InHouse;
+        bExitPending = true;
+        UpdateHousePermission();
+        return;
+    }
+
+    bExitPending = false;
+    HouseState   = EPacGhostHouseState::Leaving;
     UpdateHousePermission();
 
     UE_LOG(LogPacMan, Log, TEXT("PAC: Ghost leaves the house."));
@@ -82,6 +98,32 @@ void UPacGhostDecisionComponent::ResetWaveTracking()
 {
     LastRequestedHuntMode = EPacGhostBehaviorMode::None;
 }
+
+void UPacGhostDecisionComponent::StartLockdown(float const Seconds,
+                                               float const SpeedMultiplier)
+{
+    check(MovementComponent);
+
+    HouseState       = EPacGhostHouseState::LockedDown;
+    LockdownTimeLeft = Seconds;
+    // Still Eaten (eyes only), but wandering the house at its own speed.
+    MovementComponent->SetSpeedMultiplier(SpeedMultiplier);
+    UpdateHousePermission();
+
+    UE_LOG(LogPacMan, Log, TEXT("PAC: Ghost locked down for %.1fs."), Seconds);
+}
+
+bool UPacGhostDecisionComponent::TickLockdown(float const DeltaSeconds)
+{
+    if (HouseState != EPacGhostHouseState::LockedDown)
+    {
+        return false;
+    }
+
+    LockdownTimeLeft -= DeltaSeconds;
+    return LockdownTimeLeft <= 0.0f;
+}
+
 
 // The house door is closed to a ghost unless it is inside / leaving, or it was
 // eaten and is running home.
@@ -106,6 +148,9 @@ void UPacGhostDecisionComponent::Respawn()
     check(MovementComponent);
 
     bAllowReverseOnNextDecision = false;
+    // The ghost was teleported to its start tile: that is not an arrival.
+    bWasOnHouseTile = Maze->IsGhostHouseTile(
+        MovementComponent->GetCurrentGridPosition());
     ChooseDirection();
 }
 
@@ -272,7 +317,38 @@ void UPacGhostDecisionComponent::ApplyMode(EPacGhostBehaviorMode const NewMode)
         SpeedMultiplier = EatenSpeedMultiplier;
     }
     MovementComponent->SetSpeedMultiplier(SpeedMultiplier);
+
+    // Eaten while waiting in or leaving the house.
+    if (NewMode == EPacGhostBehaviorMode::Eaten &&
+        HouseState != EPacGhostHouseState::Outside)
+    {
+        bExitPending = false;  // the lockdown lets it out instead
+
+        if (Maze->IsGhostHouseTile(MovementComponent->GetCurrentGridPosition()))
+        {
+            OnHomeArrived.Broadcast(this);  // already home
+        }
+        else
+        {
+            HouseState = EPacGhostHouseState::Outside;  // go back in
+        }
+    }
+    // Frightened on the way out: stay in, unless already stepping onto the
+    // street.
+    if (NewMode == EPacGhostBehaviorMode::Frightened &&
+        HouseState == EPacGhostHouseState::Leaving &&
+        Maze->IsGhostHouseTile(MovementComponent->GetTargetGridPosition()))
+    {
+        HouseState   = EPacGhostHouseState::InHouse;
+        bExitPending = true;
+    }
     UpdateHousePermission();
+
+    // No longer Frightened: go out if a release came in meanwhile.
+    if (bExitPending && NewMode != EPacGhostBehaviorMode::Frightened)
+    {
+        StartLeavingHouse();
+    }
 
     OnModeChanged.Broadcast(NewMode);
 
@@ -307,8 +383,31 @@ void UPacGhostDecisionComponent::SetPersonality(EPacGhostType NewPersonality)
            *UEnum::GetValueAsString(Personality));
 }
 
-void UPacGhostDecisionComponent::HandleGridPositionChanged(
-    [[maybe_unused]] FPacGridPosition const & Position)
+bool UPacGhostDecisionComponent::TryArriveHome(FPacGridPosition const & Position)
+{
+    check(Maze);
+
+    bool const bIsOnHouseTile = Maze->IsGhostHouseTile(Position);
+    bool const bEntered       = bIsOnHouseTile && !bWasOnHouseTile;
+    bWasOnHouseTile           = bIsOnHouseTile;
+
+    if (!bEntered)
+    {
+        return false;
+    }
+
+    UE_LOG(LogPacMan,
+           Log,
+           TEXT("PAC: Ghost arrived home at (%d,%d)."),
+           Position.X,
+           Position.Y);
+
+    OnHomeArrived.Broadcast(this);
+    return true;
+}
+
+
+void UPacGhostDecisionComponent::HandleGridPositionChanged(FPacGridPosition const & Position)
 {
     // Out of the door: from now on the house is closed to this ghost again.
     if (HouseState == EPacGhostHouseState::Leaving && Position == HouseExitPosition)
@@ -316,6 +415,10 @@ void UPacGhostDecisionComponent::HandleGridPositionChanged(
         HouseState = EPacGhostHouseState::Outside;
         UpdateHousePermission();
     }
+
+    // Before choosing, so a listener can change the mode / house state and the
+    // decision below already sees it.
+    TryArriveHome(Position);
 
     // The ghost just arrived on a tile: this is the real decision point.
     ChooseDirection();
@@ -418,7 +521,8 @@ void UPacGhostDecisionComponent::ChooseDirection()
     check(MovementComponent);
     // The house comes first: a waiting ghost wanders inside, a leaving ghost
     // walks out, whatever its Scatter / Chase / Frightened mode is.
-    if (HouseState == EPacGhostHouseState::InHouse)
+    if (HouseState == EPacGhostHouseState::InHouse ||
+        HouseState == EPacGhostHouseState::LockedDown)
     {
         ChooseDirectionInHouse();
         return;

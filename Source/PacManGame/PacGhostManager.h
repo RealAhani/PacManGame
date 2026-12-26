@@ -16,6 +16,7 @@
 class APacMaze;
 class APacGhostPawn;
 class UPacGridMovementComponent;
+class UPacGhostDecisionComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnGhostEaten, int32, Score);
 
@@ -93,10 +94,16 @@ private:
     int32                 FindSchedulePhaseForWave(int32 Wave) const;
     void                  EndFrightened();
     void                  ReviveArrivedGhosts();
-    void                  SetStateTreesPaused(bool bPaused);
-    void                  RestartStateTrees();
-    void                  StopStateTrees();
-    void                  DrawDebugModes() const;
+    // -------------------- eaten ghosts --------------------
+    // An eaten ghost got into the house: lock it down.
+    void HandleGhostHomeArrived(UPacGhostDecisionComponent* Decision);
+    void TickLockdowns(float DeltaSeconds);
+    // The house tile an eaten ghost heads for.
+    FPacGridPosition FindHouseTile(FPacGridPosition const & StartPosition) const;
+    void SetStateTreesPaused(bool bPaused);
+    void RestartStateTrees();
+    void StopStateTrees();
+    void DrawDebugModes() const;
     //
     // -------------------- ghost house / waves --------------------
     // Called by the first ghost's decision component at the start of every
@@ -132,6 +139,21 @@ private:
               Category = "Ghosts|Schedule",
               meta     = (ClampMin = "0.1", AllowPrivateAccess = "true"))
     float FrightenedSeconds = 6.0f;
+
+    // How long an eaten ghost stays locked in the house after it gets there.
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Ghosts|House",
+              meta     = (ClampMin = "0", AllowPrivateAccess = "true"))
+    float EatenLockdownSeconds = 5.0f;
+
+    // Speed of a locked down ghost (eyes) in the house. 1 = normal speed.
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Ghosts|House",
+              meta     = (ClampMin = "0.1", AllowPrivateAccess = "true"))
+    float LockdownSpeedMultiplier = 0.5f;
+
 
     // Score for the first ghost eaten per power pellet; doubles each time.
     UPROPERTY(EditAnywhere,
