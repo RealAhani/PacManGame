@@ -73,6 +73,7 @@ void APacPlayerPawn::EndPlay(EEndPlayReason::Type const Reason)
     if (GhostManager)
     {
         GhostManager->OnGhostEaten.RemoveDynamic(this, &APacPlayerPawn::EatenGhost);
+        GhostManager->OnGhostDestroyed.RemoveDynamic(this, &APacPlayerPawn::DestroyedGhost);
     }
     if (PelletManager)
     {
@@ -128,10 +129,12 @@ void APacPlayerPawn::InitializeManager(APacPelletManager* _PelletManager,
     if (GhostManager && GhostManager != _GhostManager)
     {
         GhostManager->OnGhostEaten.RemoveDynamic(this, &APacPlayerPawn::EatenGhost);
+        GhostManager->OnGhostDestroyed.RemoveDynamic(this, &APacPlayerPawn::DestroyedGhost);
     }
 
     GhostManager = _GhostManager;
     GhostManager->OnGhostEaten.AddUniqueDynamic(this, &APacPlayerPawn::EatenGhost);
+    GhostManager->OnGhostDestroyed.AddUniqueDynamic(this, &APacPlayerPawn::DestroyedGhost);
     PowerUpTimeDuration = GhostManager->GetFrightenSeconds();
 }
 
@@ -327,11 +330,18 @@ void APacPlayerPawn::EatenPellet(int32 score)
     GridMovementComponent->NotifyPelletEaten();
     PlayCachedSound(EatPelletSoundLoaded);
 }
+
 void APacPlayerPawn::EatenGhost(int32 score)
 {
     UE_LOG(LogPacMan, Warning, TEXT("[APacPlayerPawn:EatenGhost] called."));
     PlayCachedSound(EatGhostSoundLoaded);
 }
+
+void APacPlayerPawn::DestroyedGhost()
+{
+    PlayCachedSound(KillGhostSoundLoaded);
+}
+
 void APacPlayerPawn::EatenFruit(int32 score)
 {
     UE_LOG(LogPacMan, Warning, TEXT("[APacPlayerPawn:EatenFruit] called."));

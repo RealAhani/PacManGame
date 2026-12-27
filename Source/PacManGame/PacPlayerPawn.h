@@ -84,12 +84,19 @@ private:
 
     UFUNCTION()
     void EatenPowerPellet();
+
     UFUNCTION()
     void EatenPellet(int32 score);
+
     UFUNCTION()
     void EatenGhost(int32 score);
+
+    UFUNCTION()
+    void DestroyedGhost();
+
     UFUNCTION()
     void EatenFruit(int32 score);
+
     void PowerUpStart();
     void PowerUpEnd();
 

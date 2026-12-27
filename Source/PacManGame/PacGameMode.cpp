@@ -180,12 +180,12 @@ bool APacGameMode::InitializeLevel()
     PelletManager->OnPowerPelletConsumed
         .AddDynamic(this, &APacGameMode::HandlePowerPelletConsumed);
 
-    PelletManager->OnAllPelletsConsumed
-        .AddUObject(this, &APacGameMode::HandleAllPelletsConsumed);
+    PelletManager->OnAllPelletsConsumed.AddUObject(this, &APacGameMode::HandleLevelWon);
 
     // ---- 5. ghosts ----
     GhostManager->Initialize(Maze, PlayerMovement);
     GhostManager->OnGhostEaten.AddDynamic(this, &APacGameMode::AddScoreToPlayer);
+    GhostManager->OnAllGhostsDestroyed.AddUObject(this, &APacGameMode::HandleLevelWon);
 
     // ---- 6. Fruits ----
     FruitManager->Initialize(Maze, PelletManager, PlayerMovement);
@@ -317,7 +317,7 @@ APacPelletManager* APacGameMode::GetPelletManager() const
     return PelletManager;
 }
 
-void APacGameMode::HandleAllPelletsConsumed()
+void APacGameMode::HandleLevelWon()
 {
     if (PacManGameState != EPacGameState::Playing)
     {
@@ -326,7 +326,7 @@ void APacGameMode::HandleAllPelletsConsumed()
 
     SetGameState(EPacGameState::LevelComplete);
     SetActorsMovementEnabled(false);
-    UE_LOG(LogPacMan, Log, TEXT("PAC: All pellets consumed. Level complete."));
+    UE_LOG(LogPacMan, Log, TEXT("PAC: Level complete."));
     OnLevelCompelet.Broadcast();
 
     GoToNextLevel();

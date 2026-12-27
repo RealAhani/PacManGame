@@ -223,6 +223,15 @@ void APacGhostPawn::UnHideMouth() const
     }
 }
 
+void APacGhostPawn::Eliminate()
+{
+    bEliminated = true;
+    OnEliminated();
+    SetActorHiddenInGame(true);
+    GhostMovementComponent->SetMovementEnabled(false);
+}
+
+
 UPacGhostMovementComponent* APacGhostPawn::GetGhostMovementComponent() const
 {
     return GhostMovementComponent;

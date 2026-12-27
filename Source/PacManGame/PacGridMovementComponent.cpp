@@ -141,6 +141,14 @@ EPacDirection UPacGridMovementComponent::GetCurrentDirection() const
     return CurrentDirection;
 }
 
+// Only the way out: going in, or turning back from the door, is never blocked.
+bool UPacGridMovementComponent::IsBlockedHouseExit(FPacGridPosition const & To) const
+{
+    return bHouseExitBlocked && Maze->IsGhostHouseTile(CurrentGridPosition) &&
+           Maze->IsGhostDoorTile(To);
+}
+
+
 bool UPacGridMovementComponent::TryStartMovement()
 {
 
@@ -158,7 +166,8 @@ bool UPacGridMovementComponent::TryStartMovement()
         if (Maze->TryGetNeighborWrapping(CurrentGridPosition,
                                          RequestedDirection,
                                          RequestedNextPosition) &&
-            Maze->IsWalkable(RequestedNextPosition))
+            Maze->IsWalkable(RequestedNextPosition) &&
+            !IsBlockedHouseExit(RequestedNextPosition))
         {
             RegisterTurn(CurrentDirection, RequestedDirection);
 
@@ -211,7 +220,8 @@ bool UPacGridMovementComponent::TryStartMovement()
         return false;
     }
 
-    if (!Maze->IsWalkable(CurrentNextPosition))
+    if (!Maze->IsWalkable(CurrentNextPosition) ||
+        IsBlockedHouseExit(CurrentNextPosition))
     {
 
         bMovementBlocked = true;

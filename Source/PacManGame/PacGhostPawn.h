@@ -38,6 +38,23 @@ public:
     UPacGhostMovementComponent* GetGhostMovementComponent() const;
     UPacGhostDecisionComponent* GetGhostDecisionComponent() const;
 
+    // Out of the level for good: hidden, stopped and untouchable. The actor is
+    // kept, because the first ghost is also the wave clock.
+    void Eliminate();
+    bool IsEliminated() const
+    {
+        return bEliminated;
+    }
+
+    // Set once Pac-Man has stopped touching the eyes, so the bite that ate the
+    // ghost cannot also destroy it.
+    bool bCanBeDestroyed = false;
+
+    // Hook for effects, called just before the ghost is hidden.
+    UFUNCTION(BlueprintImplementableEvent, Category = "Ghost")
+    void OnEliminated();
+
+
 public:
 
 #if PAC_DEV
@@ -58,6 +75,7 @@ private:
 
 private:
 
+    bool          bEliminated = false;
     EPacGhostType GhostType;
     FLinearColor  BodyColor;
 

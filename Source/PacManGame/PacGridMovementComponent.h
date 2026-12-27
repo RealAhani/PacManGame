@@ -36,6 +36,13 @@ public:
     UFUNCTION(BlueprintPure, Category = "Grid Movement|Speed")
     float GetCurrentSpeed() const;
 
+    // While set, Pac-Man cannot step from the ghost house onto its door, open
+    // or not.
+    void SetHouseExitBlocked(bool const bBlocked)
+    {
+        bHouseExitBlocked = bBlocked;
+    }
+
 
     void InitializeMaze(APacMaze* InMaze);
     // Freezes / unfreezes movement (death pause, level complete, game over).
@@ -60,6 +67,7 @@ private:
 
     // -------------------- functions --------------------
     bool TryStartMovement();
+    bool IsBlockedHouseExit(FPacGridPosition const & To) const;
     // Moves up to MaxDistance toward the target tile. Returns the distance
     // that was NOT used (greater than zero only if the target was reached),
     // so the caller can carry it into the next tile.
@@ -180,9 +188,9 @@ private:
               BlueprintReadOnly,
               Category = "Grid Movement",
               meta     = (AllowPrivateAccess = "true"))
-    bool bMovementBlocked = false;
-
-    bool bMovementEnabled = true;
+    bool bMovementBlocked  = false;
+    bool bMovementEnabled  = true;
+    bool bHouseExitBlocked = false;
 
     // the rotation of the pacman mesh
     FRotator CurrentRotation = FRotator::ZeroRotator;

@@ -59,6 +59,7 @@ void APacGhostManager::Tick(float const DeltaSeconds)
     }
 
     ReviveArrivedGhosts();
+    UpdatePlayerHouseLock();
     Maze->TickGhostDoor(DeltaSeconds);
     TickLockdowns(DeltaSeconds);
     TickReleases(DeltaSeconds);
@@ -408,7 +409,8 @@ void APacGhostManager::ReviveArrivedGhosts()
     {
         APacGhostPawn* Ghost = Ghosts[Index];
 
-        if (!IsValid(Ghost) || Ghost->GetGhostMovementComponent() == nullptr ||
+        if (!IsValid(Ghost) || Ghost->IsEliminated() ||
+            Ghost->GetGhostMovementComponent() == nullptr ||
             Ghost->GetGhostDecisionComponent() == nullptr)
 
         {
@@ -443,7 +445,8 @@ void APacGhostManager::TickLockdowns(float const DeltaSeconds)
 {
     for (APacGhostPawn* Ghost : Ghosts)
     {
-        UPacGhostDecisionComponent* Decision = IsValid(Ghost)
+        UPacGhostDecisionComponent* Decision = IsValid(Ghost) &&
+                                                       !Ghost->IsEliminated()
                                                    ? Ghost->GetGhostDecisionComponent()
                                                    : nullptr;
 
@@ -517,16 +520,26 @@ bool APacGhostManager::UpdateContacts(FVector const & PlayerLocation,
                                                    ? Ghost->GetGhostDecisionComponent()
                                                    : nullptr;
 
-        if (Decision == nullptr ||
-            FVector::DistSquared2D(Ghost->GetActorLocation(), PlayerLocation) >
-                HitDistanceSquared)
+        if (Decision == nullptr || Ghost->IsEliminated())
         {
+            continue;
+        }
+
+        bool const bEaten = Decision->GetBehaviorMode() ==
+                            EPacGhostBehaviorMode::Eaten;
+
+        if (FVector::DistSquared2D(Ghost->GetActorLocation(), PlayerLocation) >
+            HitDistanceSquared)
+        {
+            // Apart: the next touch of these eyes counts.
+            Ghost->bCanBeDestroyed = bEaten;
             continue;
         }
 
         if (Decision->GetBehaviorMode() == EPacGhostBehaviorMode::Frightened)
         {
             Decision->SetBehaviorMode(EPacGhostBehaviorMode::Eaten);
+            Ghost->bCanBeDestroyed = false;
 
             // 200, 400, 800, 1600 for ghosts eaten with one power pellet.
             int32 const Score = GhostScoreBase << FMath::Min(GhostsEatenInChain, 3);
@@ -534,6 +547,11 @@ bool APacGhostManager::UpdateContacts(FVector const & PlayerLocation,
 
             UE_LOG(LogPacMan, Log, TEXT("PAC: Ghost eaten. Score=%d"), Score);
             OnGhostEaten.Broadcast(Score);
+        }
+        else if (bEaten && Ghost->bCanBeDestroyed &&
+                 (!bDestroyOnlyInPowerMode || FrightenedTimeLeft > 0.0f))
+        {
+            DestroyGhost(Ghost);
         }
         else if (Decision->IsDangerous())
         {
@@ -543,6 +561,27 @@ bool APacGhostManager::UpdateContacts(FVector const & PlayerLocation,
 
     return bPlayerCaught;
 }
+
+void APacGhostManager::DestroyGhost(APacGhostPawn* Ghost)
+{
+    Ghost->Eliminate();
+    // It may have died in the doorway: do not let it hold the door open.
+    Maze->SetDoorwayOccupant(Ghost->GetGhostMovementComponent(), false);
+
+    UE_LOG(LogPacMan, Log, TEXT("PAC: Ghost %s destroyed."), *Ghost->GetName());
+    OnGhostDestroyed.Broadcast();
+
+    for (APacGhostPawn const* Other : Ghosts)
+    {
+        if (IsValid(Other) && !Other->IsEliminated())
+        {
+            return;
+        }
+    }
+
+    OnAllGhostsDestroyed.Broadcast();
+}
+
 
 void APacGhostManager::SetMovementEnabled(bool const bEnabled)
 {
@@ -568,7 +607,8 @@ void APacGhostManager::SetMovementEnabled(bool const bEnabled)
 
     for (APacGhostPawn* Ghost : Ghosts)
     {
-        if (IsValid(Ghost) && Ghost->GetGhostMovementComponent() != nullptr)
+        if (IsValid(Ghost) && !Ghost->IsEliminated() &&
+            Ghost->GetGhostMovementComponent() != nullptr)
         {
             Ghost->GetGhostMovementComponent()->SetMovementEnabled(bEnabled);
         }
@@ -607,6 +647,15 @@ void APacGhostManager::ResetGhosts()
 
         if (Movement == nullptr || Decision == nullptr)
         {
+            continue;
+        }
+
+        // Destroyed ghosts stay gone after Pac-Man dies. The wave tracking
+        // below still runs for them: ghost 0 is the wave clock.
+        if (Ghost->IsEliminated())
+        {
+            Decision->ResetWaveTracking();
+            Decision->SetStartWave(StartWave);
             continue;
         }
 
@@ -719,7 +768,7 @@ void APacGhostManager::DrawDebugModes() const
         UPacGhostDecisionComponent const*
             Decision = IsValid(Ghost) ? Ghost->GetGhostDecisionComponent() : nullptr;
 
-        if (Decision == nullptr)
+        if (Decision == nullptr || Ghost->IsEliminated())
         {
             continue;
         }
@@ -798,14 +847,18 @@ void APacGhostManager::ArmWaveClock()
 
     bWaveClockArmed = true;
 
-    // Resuming after a death in wave N: ghosts 0..N-1 would be out by now, so
-    // they leave again, one after another.
+    // Resuming after a death: the ghosts that already had their turn would be
+    // out by now, so those still alive leave again, one after another.
     PendingReleases.Reset();
     ReleaseCooldown = 0.0f;
 
-    for (int32 Index = 0; Index < WaveCount; ++Index)
+    for (int32 Index = 0; Index < NextReleaseIndex; ++Index)
     {
-        PendingReleases.Add(Index);
+        if (Ghosts.IsValidIndex(Index) && IsValid(Ghosts[Index]) &&
+            !Ghosts[Index]->IsEliminated())
+        {
+            PendingReleases.Add(Index);
+        }
     }
 
     if (WaveCount > 0)
@@ -814,11 +867,12 @@ void APacGhostManager::ArmWaveClock()
                Log,
                TEXT("PAC: Resuming wave %d, releasing %d ghost(s)."),
                WaveCount,
-               WaveCount);
+               PendingReleases.Num());
     }
 }
 
 // Wave 1 lets ghost 0 out, wave 2 ghost 1, and so on.
+// Every wave lets the next ghost in line out.
 void APacGhostManager::HandleScatterRoundStarted()
 {
     if (!bWaveClockArmed)
@@ -840,7 +894,34 @@ void APacGhostManager::HandleScatterRoundStarted()
 
     UE_LOG(LogPacMan, Log, TEXT("PAC: Wave %d starts."), WaveCount);
 
-    ReleaseGhost(WaveCount - 1);
+    ReleaseNextGhost();
+}
+
+// Ghosts take turns in index order. A turn is not wasted on a ghost that was
+// destroyed, or that already got out of the house some other way.
+void APacGhostManager::ReleaseNextGhost()
+{
+    while (NextReleaseIndex < Ghosts.Num())
+    {
+        int32 const    Index = NextReleaseIndex++;
+        APacGhostPawn* Ghost = Ghosts[Index];
+
+        if (!IsValid(Ghost) || Ghost->IsEliminated() ||
+            Ghost->GetGhostDecisionComponent() == nullptr)
+        {
+            continue;
+        }
+
+        // A ghost that starts outside (ghost 0) still uses up its turn.
+        if (Maze->IsGhostHouseTile(GhostStartPositions[Index]) &&
+            !Ghost->GetGhostDecisionComponent()->IsInHouse())
+        {
+            continue;
+        }
+
+        ReleaseGhost(Index);
+        return;
+    }
 }
 
 void APacGhostManager::TickReleases(float const DeltaSeconds)
@@ -865,7 +946,8 @@ void APacGhostManager::TickReleases(float const DeltaSeconds)
 
 void APacGhostManager::ReleaseGhost(int32 const GhostIndex)
 {
-    if (!Ghosts.IsValidIndex(GhostIndex) || !IsValid(Ghosts[GhostIndex]))
+    if (!Ghosts.IsValidIndex(GhostIndex) || !IsValid(Ghosts[GhostIndex]) ||
+        Ghosts[GhostIndex]->IsEliminated())
     {
         return;
     }
@@ -881,5 +963,39 @@ void APacGhostManager::ReleaseGhost(int32 const GhostIndex)
                GhostIndex);
 
         Decision->StartLeavingHouse();
+    }
+}
+
+void APacGhostManager::UpdatePlayerHouseLock()
+{
+    if (PlayerMovement == nullptr)
+    {
+        return;
+    }
+
+    auto const IsInside = [this](FPacGridPosition const & Position)
+    {
+        return Maze->IsGhostHouseTile(Position) || Maze->IsGhostDoorTile(Position);
+    };
+
+    bool bGhostInside = false;
+    for (APacGhostPawn const* Ghost : Ghosts)
+    {
+        if (IsValid(Ghost) && !Ghost->IsEliminated() &&
+            Ghost->GetGhostMovementComponent() != nullptr &&
+            IsInside(Ghost->GetGhostMovementComponent()->GetCurrentGridPosition()))
+        {
+            bGhostInside = true;
+            break;
+        }
+    }
+    PlayerMovement->SetHouseExitBlocked(bGhostInside);
+
+
+    // Opens a closed door too, and keeps restarting its timer. Once Pac-Man
+    // is out, it closes by itself.
+    if (!bGhostInside && IsInside(PlayerMovement->GetCurrentGridPosition()))
+    {
+        Maze->OpenGhostDoor();
     }
 }

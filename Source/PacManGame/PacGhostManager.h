@@ -19,6 +19,8 @@ class UPacGridMovementComponent;
 class UPacGhostDecisionComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnGhostEaten, int32, Score);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnGhostDestroyed);
+DECLARE_MULTICAST_DELEGATE(FOnAllGhostsDestroyed);
 
 // One step of the Scatter/Chase schedule.
 USTRUCT()
@@ -50,9 +52,18 @@ public:
     UPROPERTY(BlueprintAssignable, Category = "Event")
     FOnGhostEaten OnGhostEaten;
 
+    // Pac-Man touched an eaten ghost and removed it from the level.
+    UPROPERTY(BlueprintAssignable, Category = "Event")
+    FOnGhostDestroyed OnGhostDestroyed;
+
+    // The last ghost was destroyed: Pac-Man wins.
+    FOnAllGhostsDestroyed OnAllGhostsDestroyed;
+
+
     // Resolves ghost contact with Pac-Man at Location (maze plane, world
     // units, within HitDistance):
     //   - a Frightened ghost is eaten (becomes Eaten, OnGhostEaten fires)
+    //   - an Eaten ghost, touched again, is destroyed
     //   - a Scatter / Chase ghost catches Pac-Man -> returns true
     bool UpdateContacts(FVector const & PlayerLocation, float HitDistance);
 
@@ -94,6 +105,10 @@ private:
     int32                 FindSchedulePhaseForWave(int32 Wave) const;
     void                  EndFrightened();
     void                  ReviveArrivedGhosts();
+    // Pac-Man cannot leave the house while a living ghost is in it. Once none
+    // is, the door is held open until he is out.
+    void UpdatePlayerHouseLock();
+    void DestroyGhost(APacGhostPawn* Ghost);
     // -------------------- eaten ghosts --------------------
     // An eaten ghost got into the house: lock it down.
     void HandleGhostHomeArrived(UPacGhostDecisionComponent* Decision);
@@ -107,9 +122,10 @@ private:
     //
     // -------------------- ghost house / waves --------------------
     // Called by the first ghost's decision component at the start of every
-    // Scatter round: wave N lets ghost N out of the house.
+    // Scatter round: each wave lets the next living ghost out of the house.
     void HandleScatterRoundStarted();
     void ReleaseGhost(int32 GhostIndex);
+    void ReleaseNextGhost();
     void ArmWaveClock();
     void TickReleases(float DeltaSeconds);
 
@@ -154,6 +170,14 @@ private:
               meta     = (ClampMin = "0.1", AllowPrivateAccess = "true"))
     float LockdownSpeedMultiplier = 0.5f;
 
+    // Off: eyes can be destroyed at any time. On: only while a power pellet is
+    // still active.
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Ghosts|Destroy",
+              meta     = (AllowPrivateAccess = "true"))
+    bool bDestroyOnlyInPowerMode = false;
+
 
     // Score for the first ghost eaten per power pellet; doubles each time.
     UPROPERTY(EditAnywhere,
@@ -195,6 +219,8 @@ private:
     // do not release ghosts.
     int32 WaveCount       = 0;
     bool  bWaveClockArmed = false;
+    // The first ghost that has not had its turn to leave yet. Kept on death.
+    int32 NextReleaseIndex = 0;
 
     // true after a death: the first Scatter round of the new life is the
     // start of wave WaveCount again, not a new wave.

@@ -68,7 +68,7 @@ public:
     }
     void PacWin()
     {
-        HandleAllPelletsConsumed();
+        HandleLevelWon();
     }
 #endif
 
@@ -79,7 +79,8 @@ private:
     void PrepareGame();    // heavy work, runs behind the loading screen
     void BeginGameplay();  // light work, runs when the screen is gone
 
-    void HandleAllPelletsConsumed();
+    // All pellets eaten, or all ghosts destroyed.
+    void HandleLevelWon();
     // Wires the whole level together in ONE fixed order (see the .cpp).
     // Nothing else may depend on BeginPlay order between actors.
     bool InitializeLevel();
