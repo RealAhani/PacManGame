@@ -43,7 +43,7 @@ void UPacGhostMovementComponent::TickComponent(
     // (via OnGridPositionChanged) starts moving in the same frame.
     float const TunnelFactor = IsInTunnel() ? TunnelSpeedMultiplier : 1.0f;
     float RemainingDistance  = MovementSpeed * SpeedMultiplier * TunnelFactor *
-                               DeltaTime;
+                               AggressionMultiplier * DeltaTime;
 
     // Safety cap so a huge DeltaTime (hitch, breakpoint) cannot loop for long.
     if (RemainingDistance > KINDA_SMALL_NUMBER &&

@@ -3,6 +3,8 @@
 // clang-format off
 #include "PacPlayerPawn.h"
 #include "PacGridMovementComponent.h"
+#include "PacBloodThirstyComponent.h"
+#include "PacMazeDataAsset.h"
 #include "PacGameMode.h"
 #include "PacPlayerData.h"
 #include "PacMaze.h"
@@ -37,6 +39,9 @@ APacPlayerPawn::APacPlayerPawn()
 
     GridMovementComponent->SetUpdatedComponent(CollisionComponent);
 
+    BloodThirstyComponent = CreateDefaultSubobject<UPacBloodThirstyComponent>(
+        TEXT("BloodThirstyComponent"));
+
     SkeletalComponent = CreateDefaultSubobject<USkeletalMeshComponent>(
         TEXT("SkeletalComponent"));
     SkeletalComponent->SetupAttachment(CollisionComponent);
@@ -59,6 +64,7 @@ void APacPlayerPawn::BeginPlay()
 {
     Super::BeginPlay();
     ApplyPlayerData();
+    BloodThirstyComponent->Initialize(GridMovementComponent);
     RightEyeComponent->SetHiddenInGame(true);
     LeftEyeComponent->SetHiddenInGame(true);
     UE_LOG(LogTemp, Log, TEXT("ORDER: pawn BeginPlay, frame %llu"), GFrameCounter);
@@ -136,6 +142,7 @@ void APacPlayerPawn::InitializeManager(APacPelletManager* _PelletManager,
     GhostManager->OnGhostEaten.AddUniqueDynamic(this, &APacPlayerPawn::EatenGhost);
     GhostManager->OnGhostDestroyed.AddUniqueDynamic(this, &APacPlayerPawn::DestroyedGhost);
     PowerUpTimeDuration = GhostManager->GetFrightenSeconds();
+    BloodThirstyComponent->SetGhostManager(GhostManager);
 }
 
 
@@ -235,6 +242,7 @@ void APacPlayerPawn::Restart()
 void APacPlayerPawn::OnNotifyPlayerDead()
 {
     bIsPlayerDead = true;
+    BloodThirstyComponent->NotifyPlayerDied();
     PlayCachedSound(DeathSoundLoaded);
 }
 void APacPlayerPawn::OnNotifyResetPlayer()
@@ -255,6 +263,11 @@ void APacPlayerPawn::InitializeMaze(APacMaze* Maze)
 
     GridMovementComponent->InitializeMaze(
         Maze);  // correct player spawn locatoin + empty player tile + setup internal state of gridmovement
+
+    if (UPacMazeDataAsset const* Data = Maze->GetMazeData())
+    {
+        BloodThirstyComponent->Configure(Data->BloodThirsty);
+    }
 }
 
 bool APacPlayerPawn::IsMovementBlocked() const
@@ -275,6 +288,16 @@ void APacPlayerPawn::SetMovementEnabled(bool const bEnabled)
     check(GridMovementComponent);
 
     GridMovementComponent->SetMovementEnabled(bEnabled);
+}
+
+void APacPlayerPawn::ActivateBloodThirsty()
+{
+    BloodThirstyComponent->TryActivate();
+}
+
+bool APacPlayerPawn::IsAbilityActive() const
+{
+    return BloodThirstyComponent->IsAbilityRunning();
 }
 
 bool APacPlayerPawn::IsPlayerDead() const
@@ -328,6 +351,7 @@ void APacPlayerPawn::EatenPellet(int32 score)
     UE_LOG(LogPacMan, Warning, TEXT("[APacPlayerPawn:EatenPellet] called."));
     check(GridMovementComponent);
     GridMovementComponent->NotifyPelletEaten();
+    BloodThirstyComponent->NotifyPelletEaten();
     PlayCachedSound(EatPelletSoundLoaded);
 }
 

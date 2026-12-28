@@ -17,6 +17,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnResetPacPlayer);
 
 class USphereComponent;
 class UPacGridMovementComponent;
+class UPacBloodThirstyComponent;
 class APacMaze;
 class USkeletalMeshComponent;
 class UStaticMeshComponent;
@@ -49,6 +50,10 @@ public:
     bool IsMovementBlocked() const;
     void SetMovementEnabled(bool bEnabled);
     UPacGridMovementComponent* GetGridMovementComponent() const;
+
+    UFUNCTION(BlueprintCallable, Category = "BloodThirsty")
+    void ActivateBloodThirsty();
+    bool IsAbilityActive() const;
 
     UFUNCTION(BlueprintCallable, Category = "PacAnimation")
     bool IsPlayerDead() const;
@@ -135,6 +140,12 @@ private:
               meta     = (AllowPrivateAccess = "true"),
               Category = "Components")
     TObjectPtr<UPacGridMovementComponent> GridMovementComponent;
+
+    UPROPERTY(VisibleAnywhere,
+              BlueprintReadOnly,
+              meta     = (AllowPrivateAccess = "true"),
+              Category = "Components")
+    TObjectPtr<UPacBloodThirstyComponent> BloodThirstyComponent;
 
     // Mesh-Scale
     UPROPERTY(EditAnywhere, Category = "Components")

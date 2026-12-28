@@ -123,6 +123,7 @@ private:
     void HandleMoveDown(FInputActionValue const & Value);
     void HandleMoveLeft(FInputActionValue const & Value);
     void HandleMoveRight(FInputActionValue const & Value);
+    void HandleAbilityPressed();
 
     // joystick
     void  StartJoystick(ETouchIndex::Type Finger, FVector2D const & Position);
@@ -157,6 +158,10 @@ private:
 
     UPROPERTY(EditDefaultsOnly, Category = "Input")
     TObjectPtr<UInputAction> MoveRightAction;
+
+    // PC key for the BloodThirsty ability.
+    UPROPERTY(EditDefaultsOnly, Category = "Input")
+    FKey BloodThirstyKey = EKeys::SpaceBar;
 
     // -------------------- Menu --------------------
     UPROPERTY(EditDefaultsOnly, Category = "UI")

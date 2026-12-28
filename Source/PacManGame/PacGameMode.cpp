@@ -175,6 +175,8 @@ bool APacGameMode::InitializeLevel()
                           // want to check for this collision so its binded to
                           // movement of player and handled inside PelletManager
 
+    PlayerMovement->OnDashStep.AddUObject(this, &APacGameMode::HandleDashStep);
+
     PelletManager->OnPelletConsumed.AddDynamic(this, &APacGameMode::AddScoreToPlayer);
 
     PelletManager->OnPowerPelletConsumed
@@ -379,6 +381,19 @@ void APacGameMode::CheckFruitContact()
 
     FruitManager->UpdateContacts(PlayerPawn->GetActorLocation(),
                                  Maze->GetTileSize() * HitDistanceInTiles);
+}
+
+
+void APacGameMode::HandleDashStep()
+{
+    if (PacManGameState == EPacGameState::Playing)
+    {
+        CheckGhostCollision();
+    }
+    if (PacManGameState == EPacGameState::Playing)
+    {
+        CheckFruitContact();
+    }
 }
 
 

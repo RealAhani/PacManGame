@@ -85,6 +85,10 @@ public:
     FPacGridPosition WorldToGrid(FVector const & WorldPosition) const;
     FIntPoint        GetGridSize() const;
     float            GetTileSize() const;
+    UPacMazeDataAsset const* GetMazeData() const
+    {
+        return MazeData;
+    }
 
     bool TryGetNeighbor(FPacGridPosition const & Position,
                         EPacDirection            Direction,

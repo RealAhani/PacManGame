@@ -223,6 +223,13 @@ void APacGhostPawn::UnHideMouth() const
     }
 }
 
+void APacGhostPawn::SetAggression(int32 const Level, float const SpeedBonusPercent)
+{
+    AggressionLevel = Level;
+    OnAggressionChanged(GetAggressionState(), Level, SpeedBonusPercent);
+}
+
+
 void APacGhostPawn::Eliminate()
 {
     bEliminated = true;

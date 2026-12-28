@@ -12,6 +12,7 @@
 class APacMaze;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnGridPositionChanged, FPacGridPosition const &);
+DECLARE_MULTICAST_DELEGATE(FOnPacDashEvent);
 
 UCLASS(ClassGroup = (PacMan), meta = (BlueprintSpawnableComponent))
 class PACMANGAME_API UPacGridMovementComponent : public UPawnMovementComponent
@@ -44,6 +45,32 @@ public:
     }
 
 
+    // A dash: straight ahead, input ignored, speed = base * multiplier.
+    void BeginDash();
+    void EndDash()
+    {
+        bDashing = false;
+    }
+    void SetDashSpeedMultiplier(float const Multiplier)
+    {
+        DashSpeedMultiplier = Multiplier;
+    }
+    bool IsDashing() const
+    {
+        return bDashing;
+    }
+    bool IsMovementEnabled() const
+    {
+        return bMovementEnabled;
+    }
+
+    // Fired several times per tile, so contacts can not be skipped at speed.
+    FOnPacDashEvent OnDashStep;
+    // A whole tile of the dash is done.
+    FOnPacDashEvent OnDashTile;
+    // The dash ran into something it can not enter.
+    FOnPacDashEvent OnDashBlocked;
+
     void InitializeMaze(APacMaze* InMaze);
     // Freezes / unfreezes movement (death pause, level complete, game over).
     void SetMovementEnabled(bool bEnabled);
@@ -67,6 +94,7 @@ private:
 
     // -------------------- functions --------------------
     bool TryStartMovement();
+    void TickDash(float DeltaTime);
     bool IsBlockedHouseExit(FPacGridPosition const & To) const;
     // Moves up to MaxDistance toward the target tile. Returns the distance
     // that was NOT used (greater than zero only if the target was reached),
@@ -190,6 +218,11 @@ private:
               meta     = (AllowPrivateAccess = "true"))
     bool bMovementBlocked  = false;
     bool bMovementEnabled  = true;
+
+    bool  bDashing            = false;
+    // Activated between two tiles: finishing that step is not counted.
+    bool  bSkipDashTile       = false;
+    float DashSpeedMultiplier = 1.0f;
     bool bHouseExitBlocked = false;
 
     // the rotation of the pacman mesh

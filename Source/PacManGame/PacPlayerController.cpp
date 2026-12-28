@@ -138,6 +138,11 @@ void APacPlayerController::SetupInputComponent()
                                        this,
                                        &APacPlayerController::HandleMoveRight);
 
+    InputComponent->BindKey(BloodThirstyKey,
+                            IE_Pressed,
+                            this,
+                            &APacPlayerController::HandleAbilityPressed);
+
     InputComponent->BindTouch(IE_Pressed, this, &APacPlayerController::OnTouchPressed);
     InputComponent->BindTouch(IE_Repeat, this, &APacPlayerController::OnTouchMoved);
     InputComponent->BindTouch(IE_Released, this, &APacPlayerController::OnTouchReleased);
@@ -154,6 +159,14 @@ void APacPlayerController::SetupInputComponent()
                             &APacPlayerController::HandleBackPressed);
 
 #endif
+}
+
+void APacPlayerController::HandleAbilityPressed()
+{
+    if (APacPlayerPawn* PlayerPawn = Cast<APacPlayerPawn>(GetPawn()))
+    {
+        PlayerPawn->ActivateBloodThirsty();
+    }
 }
 
 void APacPlayerController::HandleBackPressed()
@@ -176,6 +189,14 @@ void APacPlayerController::SubmitDirection(EPacDirection const Direction)
 
     if (PlayerPawn == nullptr)
     {
+        return;
+    }
+
+    // Input during the ability is thrown away, and forgotten here too so the
+    // same direction is accepted again afterwards.
+    if (PlayerPawn->IsAbilityActive())
+    {
+        LastSubmittedDirection = EPacDirection::None;
         return;
     }
 

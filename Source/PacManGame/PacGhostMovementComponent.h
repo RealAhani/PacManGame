@@ -32,6 +32,13 @@ public:
     // 1 = normal. Frightened ghosts are slower, eaten ghosts faster.
     void SetSpeedMultiplier(float Multiplier);
 
+    // Extra speed on top of every mode. Kept through mode changes and deaths.
+    void SetAggressionMultiplier(float const Multiplier)
+    {
+        AggressionMultiplier = Multiplier;
+    }
+
+
     // Set by the decision component: true while the ghost may walk on ghost
     // house tiles (inside / leaving / eaten and heading home).
     void SetCanEnterGhostHouse(bool bCanEnter);
@@ -111,7 +118,8 @@ private:
 
     bool bMovementEnabled = true;
 
-    float SpeedMultiplier = 1.0f;
+    float SpeedMultiplier      = 1.0f;
+    float AggressionMultiplier = 1.0f;
 
     bool bCanEnterGhostHouse = false;
     bool bMayOpenDoor        = false;

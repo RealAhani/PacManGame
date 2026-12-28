@@ -95,6 +95,8 @@ private:
     void StartPlaying();
     void CheckGhostCollision();
     void CheckFruitContact();
+    // Contact checks between the small steps of a dash.
+    void HandleDashStep();
     void HandlePlayerCaught();
     void FinishDeath();
     void SetActorsMovementEnabled(bool bEnabled);

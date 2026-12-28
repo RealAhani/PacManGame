@@ -82,6 +82,12 @@ void UPacGridMovementComponent::TickComponent(
     // the leftover and waiting for the next frame (that caused a speed hitch
     // at every tile).
     MovementClock += DeltaTime;
+
+    if (bDashing)
+    {
+        TickDash(DeltaTime);
+        return;
+    }
     float RemainingDistance = GetCurrentSpeed() * DeltaTime;
 
     // Blocked or no input: stand still, drop the budget.
@@ -97,11 +103,72 @@ void UPacGridMovementComponent::TickComponent(
                                  Maze->IsGhostDoorTile(TargetGridPosition));
 }
 
+void UPacGridMovementComponent::BeginDash()
+{
+    ResetSpeedModifiers();
+    InputQueue.Reset();
+    bMovementBlocked = false;
+    bSkipDashTile    = !(CurrentGridPosition == TargetGridPosition);
+    bDashing         = true;
+}
+
+// Like the normal tick, but in small steps and across several tiles per frame.
+void UPacGridMovementComponent::TickDash(float const DeltaTime)
+{
+    float TimeLeft = DeltaTime;
+
+    // The cap only guards against bad data.
+    for (int32 Step = 0; Step < 128; ++Step)
+    {
+        float const Speed = GetCurrentSpeed();
+
+        // Stops on death, level won, or the end of the dash.
+        if (!bDashing || !bMovementEnabled || TimeLeft <= KINDA_SMALL_NUMBER ||
+            Speed <= KINDA_SMALL_NUMBER)
+        {
+            break;
+        }
+
+        if (CurrentGridPosition == TargetGridPosition && !TryStartMovement())
+        {
+            OnDashBlocked.Broadcast();
+            break;
+        }
+
+        RotateTowardMovement();
+
+        FPacGridPosition const Before = CurrentGridPosition;
+
+        float const Distance = FMath::Min(Speed * TimeLeft,
+                                          Maze->GetTileSize() * 0.25f);
+        TimeLeft -= (Distance - MoveTowardTarget(Distance)) / Speed;
+
+        Maze->SetDoorwayOccupant(this,
+                                 Maze->IsGhostDoorTile(CurrentGridPosition) ||
+                                     Maze->IsGhostDoorTile(TargetGridPosition));
+
+        // Contacts first, so the last tile is still checked in its own phase.
+        OnDashStep.Broadcast();
+
+        if (!(Before == CurrentGridPosition) && bDashing && bMovementEnabled)
+        {
+            if (bSkipDashTile)
+            {
+                bSkipDashTile = false;
+            }
+            else
+            {
+                OnDashTile.Broadcast();
+            }
+        }
+    }
+}
+
 // desired set the current input that user send
 void UPacGridMovementComponent::SetDesiredDirection(EPacDirection const Direction)
 {
 
-    if (Direction == EPacDirection::None)
+    if (Direction == EPacDirection::None || bDashing)
     {
         return;
     }
@@ -355,6 +422,11 @@ void UPacGridMovementComponent::RegisterTurn(EPacDirection const From,
 
 float UPacGridMovementComponent::GetCurrentSpeed() const
 {
+    if (bDashing)
+    {
+        return MovementSpeed * DashSpeedMultiplier;
+    }
+
     float Speed = MovementSpeed;
 
     if (TurnBoostStacks > 0)
@@ -380,6 +452,7 @@ void UPacGridMovementComponent::ResetSpeedModifiers()
     PelletSlowTilesLeft = 0;
     TurnBoostStacks     = 0;
     TurnBoostTilesLeft  = 0;
+    bDashing            = false;
 }
 
 void UPacGridMovementComponent::ShowSpeedDebug() const

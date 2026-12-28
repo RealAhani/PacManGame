@@ -21,6 +21,12 @@ class UPacGhostDecisionComponent;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnGhostEaten, int32, Score);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnGhostDestroyed);
 DECLARE_MULTICAST_DELEGATE(FOnAllGhostsDestroyed);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
+    FOnGhostsEnraged,
+    int32,
+    GhostsKilled,
+    float,
+    SpeedBonusPercent);
 
 // One step of the Scatter/Chase schedule.
 USTRUCT()
@@ -55,7 +61,9 @@ public:
     // Pac-Man touched an eaten ghost and removed it from the level.
     UPROPERTY(BlueprintAssignable, Category = "Event")
     FOnGhostDestroyed OnGhostDestroyed;
-
+    // A ghost was destroyed and the others got faster.
+    UPROPERTY(BlueprintAssignable, Category = "Event")
+    FOnGhostsEnraged OnGhostsEnraged;
     // The last ghost was destroyed: Pac-Man wins.
     FOnAllGhostsDestroyed OnAllGhostsDestroyed;
 
@@ -72,6 +80,10 @@ public:
     // Called when a power pellet is eaten: every ghost becomes Frightened for
     // FrightenedSeconds, and the Scatter/Chase schedule pauses meanwhile.
     void StartFrightened();
+
+    // While set, every ghost Pac-Man touches is destroyed, whatever its state,
+    // and no ghost can catch him.
+    void SetPlayerBloodthirsty(bool bBloodthirsty);
 
     // Puts every ghost back on its start tile.
     void ResetGhosts();
@@ -108,6 +120,8 @@ private:
     // Pac-Man cannot leave the house while a living ghost is in it. Once none
     // is, the door is held open until he is out.
     void UpdatePlayerHouseLock();
+    // Speeds up the living ghosts according to how many were destroyed.
+    void EnrageGhosts();
     void DestroyGhost(APacGhostPawn* Ghost);
     // -------------------- eaten ghosts --------------------
     // An eaten ghost got into the house: lock it down.
@@ -178,6 +192,18 @@ private:
               meta     = (AllowPrivateAccess = "true"))
     bool bDestroyOnlyInPowerMode = false;
 
+    // Speed bonus of the living ghosts after 1, 2, 3... destroyed ghosts, in
+    // percent of normal speed (totals, not added together). The last entry
+    // repeats. Empty = no bonus.
+    UPROPERTY(EditAnywhere,
+              BlueprintReadWrite,
+              Category = "Ghosts|Aggression",
+              meta     = (AllowPrivateAccess = "true"))
+    TArray<float> AggressionSpeedPercents = {10.0f, 20.0f, 40.0f};
+
+    // Destroyed this level. Not reset when Pac-Man dies.
+    int32 DestroyedGhostCount = 0;
+
 
     // Score for the first ghost eaten per power pellet; doubles each time.
     UPROPERTY(EditAnywhere,
@@ -202,11 +228,13 @@ private:
     UPROPERTY(EditAnywhere, Category = "Ghosts|Debug")
     bool bShowDebugModes = true;
 
-    int32 PhaseIndex         = 0;
-    float PhaseTimeLeft      = 0.0f;
-    float FrightenedTimeLeft = 0.0f;
-    int32 GhostsEatenInChain = 0;
-    bool  bRunning           = false;
+    int32 PhaseIndex          = 0;
+    float PhaseTimeLeft       = 0.0f;
+    float FrightenedTimeLeft  = 0.0f;
+    int32 GhostsEatenInChain  = 0;
+    bool  bPlayerBloodthirsty = false;
+    int32 BloodthirstyKills   = 0;
+    bool  bRunning            = false;
 
     // The trees are (re)started when play begins, not at spawn / reset: during
     // the Ready pause the round timers must not be running yet.

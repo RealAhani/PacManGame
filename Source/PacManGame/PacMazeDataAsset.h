@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
 #include "PacGridTypes.h"
+#include "PacBloodThirstyTypes.h"
 #include "Sound/SoundBase.h"
 #include "NiagaraSystem.h"
 #include "PacMazeDataAsset.generated.h"
@@ -57,6 +58,10 @@ public:
               Category = "Maze",
               meta     = (AssetBundles = "Game"))
     FPacGridPosition GhostHouseExit;
+
+    // BloodThirsty-Pac rules for this level.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "BloodThirsty")
+    FPacBloodThirstySettings BloodThirsty;
 
     UPROPERTY(EditDefaultsOnly, Category = "Sound", meta = (AssetBundles = "Game"))
     TSoftObjectPtr<USoundBase> IntroSound;

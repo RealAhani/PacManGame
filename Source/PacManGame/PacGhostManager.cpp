@@ -536,6 +536,20 @@ bool APacGhostManager::UpdateContacts(FVector const & PlayerLocation,
             continue;
         }
 
+        if (bPlayerBloodthirsty)
+        {
+            // Eyes were already scored when they were eaten.
+            if (!bEaten)
+            {
+                int32 const Score = GhostScoreBase
+                                    << FMath::Min(BloodthirstyKills, 3);
+                ++BloodthirstyKills;
+                OnGhostEaten.Broadcast(Score);
+            }
+            DestroyGhost(Ghost);
+            continue;
+        }
+
         if (Decision->GetBehaviorMode() == EPacGhostBehaviorMode::Frightened)
         {
             Decision->SetBehaviorMode(EPacGhostBehaviorMode::Eaten);
@@ -562,6 +576,44 @@ bool APacGhostManager::UpdateContacts(FVector const & PlayerLocation,
     return bPlayerCaught;
 }
 
+void APacGhostManager::SetPlayerBloodthirsty(bool const bBloodthirsty)
+{
+    bPlayerBloodthirsty = bBloodthirsty;
+    BloodthirstyKills   = 0;
+}
+
+void APacGhostManager::EnrageGhosts()
+{
+    float Percent = 0.0f;
+
+    if (!AggressionSpeedPercents.IsEmpty())
+    {
+        int32 const Index = FMath::Min(DestroyedGhostCount,
+                                       AggressionSpeedPercents.Num()) -
+                            1;
+        Percent           = AggressionSpeedPercents[Index];
+    }
+
+    for (APacGhostPawn* Ghost : Ghosts)
+    {
+        if (IsValid(Ghost) && !Ghost->IsEliminated() &&
+            Ghost->GetGhostMovementComponent() != nullptr)
+        {
+            Ghost->GetGhostMovementComponent()->SetAggressionMultiplier(
+                1.0f + Percent / 100.0f);
+            Ghost->SetAggression(DestroyedGhostCount, Percent);
+        }
+    }
+
+    UE_LOG(LogPacMan,
+           Log,
+           TEXT("PAC: %d ghosts destroyed, the rest are %.0f%% faster."),
+           DestroyedGhostCount,
+           Percent);
+    OnGhostsEnraged.Broadcast(DestroyedGhostCount, Percent);
+}
+
+
 void APacGhostManager::DestroyGhost(APacGhostPawn* Ghost)
 {
     Ghost->Eliminate();
@@ -570,6 +622,9 @@ void APacGhostManager::DestroyGhost(APacGhostPawn* Ghost)
 
     UE_LOG(LogPacMan, Log, TEXT("PAC: Ghost %s destroyed."), *Ghost->GetName());
     OnGhostDestroyed.Broadcast();
+
+    ++DestroyedGhostCount;
+    EnrageGhosts();
 
     for (APacGhostPawn const* Other : Ghosts)
     {
